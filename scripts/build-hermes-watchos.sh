@@ -73,9 +73,11 @@ if [ ! -f "$HERMESC_IMPORT_FILE" ]; then
   echo "Building hermesc for host..."
   mkdir -p "$HERMESC_BUILD_DIR"
 
+  # The npm package ships this binary. Don't inherit the release Mac's OS version.
   "$CMAKE_BINARY" \
     -S "$HERMES_SOURCE_DIR" \
     -B "$HERMESC_BUILD_DIR" \
+    -DCMAKE_OSX_DEPLOYMENT_TARGET:STRING=13.0 \
     -DHERMES_ENABLE_LIBFUZZER=OFF \
     -DHERMES_ENABLE_FUZZILLI=OFF \
     -DHERMES_ENABLE_TEST_SUITE=OFF \
