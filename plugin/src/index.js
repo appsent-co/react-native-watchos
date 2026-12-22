@@ -42,8 +42,8 @@ const withWatchInfoPlist = require('./withWatchInfoPlist');
  *
  *   { "type": "watch" }
  *
- * Order matters: `@bacons/apple-targets` MUST run before this plugin so the
- * watch target exists in the pbxproj when we look it up.
+ * Run `@bacons/apple-targets` before this plugin, either directly or
+ * through another plugin that creates the watch target.
  *
  * @typedef {object} ReactNativeWatchOSPluginOpts
  * @property {string} [targetName] - Name of the watch target in pbxproj.
@@ -96,15 +96,10 @@ function assertPluginOrder(config) {
   const baconsIdx = plugins.findIndex(
     (e) => nameOf(e) === '@bacons/apple-targets'
   );
-  if (ourIdx < 0) return;
+  // Another plugin may run apple-targets internally. The finalized mods
+  // check that the watch target actually exists.
+  if (ourIdx < 0 || baconsIdx < 0) return;
 
-  if (baconsIdx < 0) {
-    throw new Error(
-      '[@appsent-co/react-native-watchos] requires "@bacons/apple-targets" ' +
-        'to be present in your Expo plugins array (before this plugin). ' +
-        'Run `npx react-native-watchos init` to wire it up.'
-    );
-  }
   if (baconsIdx > ourIdx) {
     throw new Error(
       '[@appsent-co/react-native-watchos] must come AFTER ' +

@@ -17,8 +17,40 @@ import { fileURLToPath } from 'node:url';
 
 const example = fileURLToPath(new URL('../example/', import.meta.url));
 const require = createRequire(join(example, 'package.json'));
+const plugin = require('@appsent-co/react-native-watchos');
+const { XcodeProject } = createRequire(
+  require.resolve('@bacons/apple-targets/package.json')
+)('@bacons/xcode');
 
-test('prebuild generates app and library specs with RN 0.88 script exports', async (t) => {
+test('plugin order allows indirect apple-targets but rejects reversed entries', () => {
+  const configure = (plugins) =>
+    plugin({ _internal: { projectRoot: example }, plugins });
+  const watch = '@appsent-co/react-native-watchos';
+  assert.doesNotThrow(() =>
+    configure(['@appsent-co/react-native-widget', [watch, {}]])
+  );
+  assert.doesNotThrow(() => configure([watch]));
+  assert.throws(
+    () => configure([watch, ['@bacons/apple-targets', {}]]),
+    /must come AFTER "@bacons\/apple-targets"/
+  );
+});
+
+function assertPodsExcludedFromWatch(pbxproj) {
+  const project = XcodeProject.open(pbxproj);
+  const watch = project.rootObject.props.targets.find(
+    (target) => target.props.name === 'watch'
+  );
+  const [group] = watch.props.fileSystemSynchronizedGroups;
+  const excludedFrom = group.props.exceptions.flatMap(({ props }) =>
+    props.membershipExceptions
+      .filter((file) => file === 'pods.rb')
+      .map(() => props.target.props.name)
+  );
+  assert.deepEqual(excludedFrom, ['watch']);
+}
+
+test('prebuild generates specs with RN 0.88 script exports and excludes pods.rb', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'rnw-prebuild-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const name of [
@@ -29,6 +61,9 @@ test('prebuild generates app and library specs with RN 0.88 script exports', asy
   ]) {
     cpSync(join(example, name), join(root, name), { recursive: true });
   }
+  // Give the phone target its own exception set in the watch folder.
+  mkdirSync(join(root, 'targets/watch/_shared'), { recursive: true });
+  writeFileSync(join(root, 'targets/watch/_shared/Shared.swift'), '');
   const modules = join(root, 'node_modules');
   for (const name of [
     'expo',
@@ -76,6 +111,7 @@ test('prebuild generates app and library specs with RN 0.88 script exports', asy
   const project = readFileSync(pbxproj, 'utf8');
   assert.match(project, /WatchAppSpecs-generated\.mm in Sources/);
   assert.match(project, /RNWatchConnectivitySpec-generated\.mm in Sources/);
+  assertPodsExcludedFromWatch(pbxproj);
 
   // Simulate upgrading an existing project whose comments were rewritten
   // by apple-targets, then rerun the same finalized mods without --clean.
@@ -85,17 +121,24 @@ test('prebuild generates app and library specs with RN 0.88 script exports', asy
       .replaceAll('[RNW-CODEGEN] ', '')
       .replace('build/xcframework/hermesc', 'sdks/hermesc/osx-bin/hermesc')
   );
-  const plugin = require('@appsent-co/react-native-watchos');
   const config = plugin({ _internal: { projectRoot: root } });
-  await config.mods.ios.finalized({
-    modRequest: { projectRoot: root, platformProjectRoot: join(root, 'ios') },
-  });
+  const finalize = () =>
+    config.mods.ios.finalized({
+      modRequest: { projectRoot: root, platformProjectRoot: join(root, 'ios') },
+    });
+  await finalize();
   const updated = readFileSync(pbxproj, 'utf8');
   assert.match(updated, /build\/xcframework\/hermesc/);
   assert.doesNotMatch(updated, /sdks\/hermesc/);
   assert.equal(updated.match(/name = "\[RNW\] Bundle/g)?.length, 1);
+  assertPodsExcludedFromWatch(pbxproj);
   assert.equal(
     updated.match(/path = "?build\/generated\/watchos-codegen/g)?.length,
     2
   );
+
+  // An existing bundle script can be current but still lack the exclusion.
+  writeFileSync(pbxproj, updated.replace(/"?pods\.rb"?,/, ''));
+  await finalize();
+  assertPodsExcludedFromWatch(pbxproj);
 });

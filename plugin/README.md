@@ -24,7 +24,9 @@ This creates `targets/watch/` with `expo-target.config.json` containing
 
 ### 3. Configure plugins
 
-In your `app.json` (order matters — `@bacons/apple-targets` must run first):
+In `app.json`, put the plugin that creates the watch target before
+`@appsent-co/react-native-watchos`. If you use `@bacons/apple-targets`
+directly, configure it like this.
 
 ```json
 {
@@ -36,6 +38,10 @@ In your `app.json` (order matters — `@bacons/apple-targets` must run first):
   }
 }
 ```
+
+If another plugin such as `@appsent-co/react-native-widget` already runs
+`@bacons/apple-targets`, list that plugin first and omit the separate
+`@bacons/apple-targets` entry.
 
 The `targetName` option defaults to `"watch"` (matching the directory name
 under `targets/`). If you renamed the target directory, pass that name.
@@ -102,9 +108,9 @@ required.
 
 ## Troubleshooting
 
-**`Target "watch" not found in pbxproj.`** The `@bacons/apple-targets`
-plugin didn't run before us. Make sure it's listed first in
-`expo.plugins` and that `targets/watch/expo-target.config.json` exists.
+**`Target "watch" not found in pbxproj.`** Check that the plugin that
+creates the watch target runs before this plugin and that
+`targets/watch/expo-target.config.json` exists.
 
 **`Could not resolve '@appsent-co/react-native-watchos'`.** Run `npm install`. The
 plugin uses `require.resolve` to find the package and the path is
