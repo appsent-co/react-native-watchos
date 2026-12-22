@@ -55,12 +55,17 @@ rm -rf build/jsi build/host build/reactcommon build/xcframework
 mkdir -p build/hermes/source
 mkdir -p build/xcframework
 
-# Get Hermes tag/commit from .hermesversion. The file content is the literal
+# RN 0.88 only ships .hermesv1version. Keep the existing Hermes selection
+# when both are present. The file content is the literal
 # git ref to check out — both schemes (`hermes-vX.Y.Z` for tagged releases and
 # `hermes-YYYY-MM-DD-RNvX.Y.Z-<sha>` for date-stamped snapshots) work directly
 # as tag names in facebook/hermes.
 echo "Determining Hermes version..."
-HERMES_REF=$(cat node_modules/react-native/sdks/.hermesversion)
+HERMES_VERSION_FILE=node_modules/react-native/sdks/.hermesversion
+if [ ! -f "$HERMES_VERSION_FILE" ]; then
+    HERMES_VERSION_FILE=node_modules/react-native/sdks/.hermesv1version
+fi
+HERMES_REF=$(cat "$HERMES_VERSION_FILE")
 echo "Using Hermes ref: $HERMES_REF"
 
 HERMES_SOURCE="$(pwd)/build/hermes/source"
@@ -294,6 +299,9 @@ done
 # -----------------------------------------------------------------------------
 
 echo "Creating hermes.xcframework..."
+# Ship the macOS compiler built from the same source as the watch VM. The
+# phone app's React Native dependency can use a different bytecode version.
+cp "$BUILD_DIR/sim/host_hermesc/bin/hermesc" build/xcframework/hermesc
 rm -rf build/xcframework/hermes.xcframework
 xcodebuild -create-xcframework \
     -framework "$BUILD_DIR/output-dev/hermes.framework" \

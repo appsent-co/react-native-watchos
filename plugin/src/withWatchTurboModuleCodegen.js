@@ -2,12 +2,10 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { withFinalizedMod } = require('@expo/config-plugins');
+const { IOSConfig, withFinalizedMod } = require('@expo/config-plugins');
 
-// Stable marker we stash on every PBX file ref / build file we inject, so
-// re-running `expo prebuild` (without --clean) can find and remove our
-// previous run's entries before adding fresh ones. Plain `.endsWith` over
-// the comment is enough — apple-targets / Pods never use this prefix.
+// Mark the file name as well as the comments, since @bacons/xcode
+// regenerates comments from display names when rewriting the project.
 const MARKER = '[RNW-CODEGEN]';
 
 /**
@@ -17,13 +15,7 @@ const MARKER = '[RNW-CODEGEN]';
  * into the watch target's `PBXSourcesBuildPhase` so they compile
  * alongside the maintainer's `.mm` files.
  *
- * Lookup order for `codegenConfig`:
- *   - `<projectRoot>/package.json#codegenConfig`
- *
- * Walking the full dependency tree (for libraries that ship their own
- * specs) is a follow-up — for v1, only the consumer app's specs are
- * picked up. This matches RN's `pod install` behavior for the
- * "host-app codegen" path, just shifted to the Expo prebuild lifecycle.
+ * Run both app and library specs with the app's React Native toolchain.
  *
  * @typedef {object} Opts
  * @property {string} targetName - Watch target name in pbxproj.
@@ -42,12 +34,7 @@ const withWatchTurboModuleCodegen = (config, { targetName }) => {
         return cfg;
       }
 
-      const xcode = require('xcode');
-      const pbxprojPath = findPbxproj(platformRoot);
-      const project = xcode.project(pbxprojPath);
-      await new Promise((resolve, reject) => {
-        project.parse((err) => (err ? reject(err) : resolve()));
-      });
+      const project = IOSConfig.XcodeUtils.getPbxproj(projectRoot);
 
       // Sweep previously-injected codegen entries ONCE before re-adding
       // for every job. Otherwise the second job's "remove ours then add"
@@ -55,12 +42,7 @@ const withWatchTurboModuleCodegen = (config, { targetName }) => {
       clearPreviouslyInjected({ project });
 
       for (const job of codegenJobs) {
-        runCodegen({
-          projectRoot: job.cwd,
-          specFiles: job.specFiles,
-          outputDir: job.outputDir,
-          libraryName: job.libraryName,
-        });
+        runCodegen({ projectRoot, ...job });
         const sources = collectGeneratedSources(job.outputDir);
         injectIntoTarget({
           project,
@@ -71,7 +53,7 @@ const withWatchTurboModuleCodegen = (config, { targetName }) => {
         });
       }
 
-      fs.writeFileSync(pbxprojPath, project.writeSync());
+      fs.writeFileSync(project.filepath, project.writeSync());
       return cfg;
     },
   ]);
@@ -90,7 +72,7 @@ const withWatchTurboModuleCodegen = (config, { targetName }) => {
  * Mirrors what standard RN iOS codegen does at `pod install` time —
  * just shifted to prebuild for the watch target.
  *
- * @returns {{ cwd: string, specFiles: string[], outputDir: string, libraryName: string }[]}
+ * @returns {{ specFiles: string[], outputDir: string, libraryName: string }[]}
  */
 function collectCodegenJobs(projectRoot) {
   const jobs = [];
@@ -103,7 +85,6 @@ function collectCodegenJobs(projectRoot) {
       const specFiles = findSpecFiles(jsSrcsDir);
       if (specFiles.length > 0) {
         jobs.push({
-          cwd: projectRoot,
           specFiles,
           outputDir: path.resolve(
             projectRoot,
@@ -133,7 +114,6 @@ function collectCodegenJobs(projectRoot) {
       if (specFiles.length === 0) continue;
       const libraryName = libConfig.name || path.basename(pkgDir);
       jobs.push({
-        cwd: pkgDir,
         specFiles,
         outputDir: path.resolve(
           projectRoot,
@@ -316,12 +296,14 @@ function runCodegen({ projectRoot, specFiles, outputDir, libraryName }) {
   // reachable from the `react-native` package dir (it isn't hoisted to
   // the project or library root), so resolve it from there, matching the
   // `react-native` version we just found.
-  const generateCli = require.resolve(
-    'react-native/scripts/generate-specs-cli.js',
-    { paths: [projectRoot] }
-  );
   const reactNativeDir = path.dirname(
     require.resolve('react-native/package.json', { paths: [projectRoot] })
+  );
+  // RN 0.88 maps "./scripts/*" to "./scripts/*.js", while older versions
+  // pass the suffix through. Resolve the file relative to the same RN root.
+  const generateCli = path.join(
+    reactNativeDir,
+    'scripts/generate-specs-cli.js'
   );
   const combineCli = require.resolve(
     '@react-native/codegen/lib/cli/combine/combine-js-to-schema-cli.js',
@@ -448,8 +430,6 @@ function injectIntoTarget({
   }
   const sourcesPhase = sourcesPhases[sourcesPhaseKey];
 
-  // Idempotency is handled once-per-prebuild by `clearPreviouslyInjected`
-  // before any job runs — see the dispatcher in `withFinalizedMod`.
   const fileRefs = objects.PBXFileReference || {};
   const buildFiles = objects.PBXBuildFile || {};
 
@@ -483,6 +463,14 @@ function injectIntoTarget({
   objects.PBXBuildFile = buildFiles;
   for (const abs of sources.compile) {
     const rel = path.relative(platformRoot, abs);
+    // Older prebuilds marked only comments. Reuse a source already on
+    // this target if another serializer stripped its marker.
+    const exists = sourcesPhase.files.some(({ value }) => {
+      const ref = fileRefs[buildFiles[value]?.fileRef];
+      return ref?.sourceTree === 'SOURCE_ROOT' && stripQuotes(ref.path) === rel;
+    });
+    if (exists) continue;
+
     const basename = path.basename(abs);
     const fileType = abs.endsWith('.mm')
       ? 'sourcecode.cpp.objcpp'
@@ -492,7 +480,7 @@ function injectIntoTarget({
     fileRefs[fileRefId] = {
       isa: 'PBXFileReference',
       lastKnownFileType: fileType,
-      name: `"${basename}"`,
+      name: `"${MARKER} ${basename}"`,
       path: `"${rel}"`,
       sourceTree: 'SOURCE_ROOT',
     };
@@ -511,18 +499,6 @@ function injectIntoTarget({
       comment: `${MARKER} ${basename} in Sources`,
     });
   }
-}
-
-function findPbxproj(platformRoot) {
-  const xcodeproj = fs
-    .readdirSync(platformRoot)
-    .find((name) => name.endsWith('.xcodeproj'));
-  if (!xcodeproj) {
-    throw new Error(
-      `[@appsent-co/react-native-watchos] No .xcodeproj found in ${platformRoot}`
-    );
-  }
-  return path.join(platformRoot, xcodeproj, 'project.pbxproj');
 }
 
 function stripQuotes(s) {
