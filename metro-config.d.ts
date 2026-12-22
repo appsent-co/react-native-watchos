@@ -16,6 +16,7 @@ export interface MetroConfigLike {
  * `foo.watchos.{ts,tsx,js,jsx}` before falling back to `foo.{ts,tsx,js,jsx}`
  * whenever a bundle is requested with `?platform=watchos`.
  *
+ * Serves watchOS Fast Refresh updates and console logging over HTTP.
  * Also teaches Expo's autolinking helper (resolved from `projectRoot`)
  * that `watchos` has no React Native host package, which Expo CLI 57+
  * asks about during resolution.

@@ -5,7 +5,7 @@ const POKEAPI = 'https://pokeapi.co/api/v2';
 /// In-memory cache. The React tree mounts every `<PokemonDetailScreen>`
 /// eagerly because `NavigationLink.Destination` lives in the shadow tree
 /// even before the user navigates (see `RNWNavigationLinkView`). Caching
-/// keeps repeat mounts (Fast Refresh, re-renders) from re-hitting PokeAPI.
+/// keeps repeat mounts from re-hitting PokeAPI.
 const cache = new Map<number, Promise<Pokemon>>();
 
 export function fetchPokemon(id: number): Promise<Pokemon> {

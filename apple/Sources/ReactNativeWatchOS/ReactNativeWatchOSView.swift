@@ -38,9 +38,7 @@ public struct ReactNativeWatchOSView: View {
                 }
             }
             .task {
-                // Wire JS-driven reload before first load() so a parse
-                // error in the initial bundle can still trigger reload
-                // once dev-support is injected.
+                // Register the JS reload handler before evaluating the bundle.
                 host.onReloadRequest = { Task { await load() } }
                 await load()
             }

@@ -16,7 +16,6 @@ If you haven't yet, complete [Installation](./installation) first.
 Open `index.watchos.tsx`. After `init`, it looks like this:
 
 ```tsx title="index.watchos.tsx"
-import '@appsent-co/react-native-watchos/dev-support';
 import { render, Text, VStack } from '@appsent-co/react-native-watchos/renderer';
 
 function App() {
@@ -30,50 +29,15 @@ function App() {
 render(<App />);
 ```
 
-Two things worth noting:
-
-- **`dev-support` must be the first import.** It installs the React
-  Refresh hooks before React itself loads. In production builds
-  it's a no-op.
-- **`render(<App />)` is the renderer's entry point.** It mounts
-  your React tree into the SwiftUI root view hosted in
-  `ContentView.swift`.
-
-:::tip Move `App` into its own file for Fast Refresh
-A module is a Fast Refresh boundary only when all its top-level
-exports are React components. Because `index.watchos.tsx` calls
-`render(...)` — a side effect — edits to it trigger a full reload
-and reset state. Split `App` out so saves apply in place:
-
-```tsx title="App.watchos.tsx"
-import { Text, VStack } from '@appsent-co/react-native-watchos/renderer';
-
-export default function App() {
-  return (
-    <VStack>
-      <Text>Hello from watchOS</Text>
-    </VStack>
-  );
-}
-```
-
-```tsx title="index.watchos.tsx"
-import '@appsent-co/react-native-watchos/dev-support';
-import { render } from '@appsent-co/react-native-watchos/renderer';
-import App from './App';
-
-render(<App />);
-```
-
-The snippets below keep everything inline for readability — split
-once you start iterating in earnest.
-:::
+`render(<App />)` mounts your React tree in the SwiftUI root view hosted
+in `ContentView.swift`. In Debug, [Fast Refresh](../dx/fast-refresh) applies
+edits when you save. To keep state between edits, move `App` into a module
+that exports only components.
 
 ## Add state
 
 ```tsx
 import { useState } from 'react';
-import '@appsent-co/react-native-watchos/dev-support';
 import {
   render,
   Text,
@@ -97,7 +61,7 @@ function App() {
 render(<App />);
 ```
 
-Save. Tap the button on the watch — the count goes up. React state
+Save and tap the button on the watch. The count goes up. React state
 works exactly like in any other React renderer; the reconciler just
 happens to emit SwiftUI views instead of DOM nodes.
 

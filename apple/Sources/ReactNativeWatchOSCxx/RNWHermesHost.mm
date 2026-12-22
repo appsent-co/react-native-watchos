@@ -7,7 +7,6 @@
 #import "RNWCallInvoker.h"
 #import "RNWNativeModules.h"
 #import "RNWUIManager.h"
-#import "RNWWebSocket.h"
 #import "RNWXHR.h"
 
 // Private SPI on `RCTBridge`, implemented in `RCTBridgeCompat.mm`.
@@ -108,7 +107,6 @@ private:
             [self installTimers];
             [self installUIManager];
             [self installReload];
-            rnwInstallWebSocket(*_runtime, _jsQueueRef);
             rnwInstallXHR(*_runtime, _jsQueueRef);
             [self installTurboModules];
             [self installNativeModules];
@@ -177,8 +175,7 @@ private:
 - (void)installReload {
     jsi::Runtime &rt = *_runtime;
     __weak typeof(self) weakSelf = self;
-    // Dispatch to main so the current JS callstack (Fast Refresh's
-    // `performFullRefresh`) unwinds before re-evaluating a new bundle.
+    // Let the current JS call unwind before loading the next bundle.
     auto reloadFn = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "__RNW_RELOAD"),

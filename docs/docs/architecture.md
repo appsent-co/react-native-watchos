@@ -13,7 +13,7 @@ title: Architecture
 ┌──────────────────────▼──────────────────────────┐
 │            ReactNativeWatchOSCxx                │
 │  Hermes host, TurboModule registry, UI manager, │
-│  XHR/WebSocket, event emitter                   │
+│  XHR, event emitter                             │
 └──────────────────────┬──────────────────────────┘
                        │
 ┌──────────────────────▼──────────────────────────┐
@@ -29,8 +29,8 @@ title: Architecture
    handled by a custom host config targeting react-reconciler
    `0.32.x`.
 2. **C++/Obj-C++ bridge** — Hosts Hermes, owns the TurboModule
-   registry, implements JSI shims (`fetch`, `XMLHttpRequest`,
-   `WebSocket`, timers, `console` — see
+   registry, implements JSI shims for `XMLHttpRequest`, timers,
+   and `console` (see
    [Runtime globals](./runtime-globals)), and routes UI commands to the
    Swift layer.
 3. **Swift (SwiftUI)** — Reads the shadow tree snapshot, looks up

@@ -2,8 +2,7 @@
 // standard React Native installs from `InitializeCore.js → setUpTimers.js`.
 // The watch runtime doesn't run InitializeCore, so we install them here.
 //
-// Loaded as a side-effect import from `renderer/index.ts` and
-// `dev-support` — both run before React itself initializes.
+// The renderer and `dev-support` load this before React initializes.
 
 // Rich `console` shim — overrides the host's one-arg bootstrap with
 // multi-arg formatting. Loaded first so the rest of polyfills.ts (and the

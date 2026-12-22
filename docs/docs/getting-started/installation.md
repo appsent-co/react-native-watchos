@@ -121,18 +121,12 @@ window (Hardware → Devices → paired Apple Watch in older Xcode, or
 File → New Window → Apple Watch in Xcode 16+). Your watch app
 launches automatically alongside the phone app.
 
-The first time you run, Hermes takes ~10 s to spin up on the watch.
-After that, [Fast Refresh](../dx/fast-refresh) makes edits feel
-instant.
-
 ## Verify it's working
 
 You should see `Hello from watchOS` on the watch face. Edit
 `index.watchos.tsx`:
 
 ```tsx title="index.watchos.tsx"
-import '@appsent-co/react-native-watchos/dev-support';
-
 import { render, Text, VStack } from '@appsent-co/react-native-watchos/renderer';
 
 function App() {
@@ -146,7 +140,9 @@ function App() {
 render(<App />);
 ```
 
-Save. The watch should update in place without a full reload.
+Save the file. Metro should deliver the edit and the greeting should now
+include the wave emoji. Edits to the entry file may trigger a full reload.
+See [Fast Refresh](../dx/fast-refresh) for how to keep component state.
 
 ## Troubleshooting
 
@@ -165,9 +161,6 @@ the plain-`http://` LAN fetch through is written into
 **`Cannot find module 'react-native'` on the watch.** You forgot
 `withWatchosMetro` in `metro.config.js` — the shim alias isn't
 installed.
-
-**Fast Refresh stops working.** The dev WebSocket dies on suspend.
-Either shake the watch to reload (~2.3 g) or rerun `expo run:ios`.
 
 ## Next steps
 

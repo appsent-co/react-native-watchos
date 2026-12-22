@@ -1,6 +1,5 @@
-// Side-effect import — installs `setImmediate`/`clearImmediate` globals
-// before React's scheduler captures them at module-init time.
-import './polyfills';
+// Install polyfills and development hooks before the reconciler loads.
+import './devSupport';
 
 // Components — built-in SwiftUI views.
 export { Text, type TextProps } from './components/Text';

@@ -11,7 +11,7 @@ runs in Hermes on the watch and drives a SwiftUI view tree via JSI —
 no WebViews, no canvas, no compromises.
 
 :::warning Pre-release
-The renderer, JS runtime, Fast Refresh, and Watch Connectivity bridge
+The renderer, JS runtime, and Watch Connectivity bridge
 are working end-to-end, but APIs may still change and the non-Expo
 path is not documented yet.
 :::
@@ -24,15 +24,14 @@ path is not documented yet.
   watch-specific modifiers like digital crown rotation and sensory
   feedback.
 - **JS runtime** — Hermes embedded on watchOS via JSI, with
-  `console.*`, timers, `queueMicrotask`, `fetch`/`XMLHttpRequest`, a
-  WHATWG `WebSocket` (subprotocols, binary frames, `addEventListener`),
-  `atob`/`btoa` and `Symbol.asyncIterator` — see [Runtime globals](./runtime-globals).
+  `console.*`, timers, `queueMicrotask`, `fetch`/`XMLHttpRequest`,
+  `atob`/`btoa` and `Symbol.asyncIterator`. See [Runtime globals](./runtime-globals).
 - **TurboModules** — Create native modules in Swift / Obj-C++ and call
   them from JS with full codegen support.
 - **Watch Connectivity** — Bidirectional messaging, user-info / app
   context sync, reachability, binary payloads.
-- **Dev experience** — Metro `?platform=watchos` resolution, Fast
-  Refresh over WebSocket, shake-to-reload, on-device error toast,
+- **Dev experience** — Metro `?platform=watchos` resolution,
+  [Fast Refresh over HTTP](./dx/fast-refresh), on-device error toasts, and
   `console.*` forwarded to Metro.
 - **Expo plugin** — Wires the Swift Package into your watch target,
   runs autolinking, installs the Release bundle build phase, and

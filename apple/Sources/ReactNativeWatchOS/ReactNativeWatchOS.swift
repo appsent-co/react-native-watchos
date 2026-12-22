@@ -22,12 +22,12 @@ public final class ReactNativeWatchOSHost: ObservableObject {
     /// Swift → JS event dispatcher. Forwards to `RNWHermesHost.fireEvent`.
     public let eventBus: RNWEventBus
 
-    /// Fires when JS invokes `globalThis.__RNW_RELOAD()` (Fast Refresh
-    /// full-reload path). The view wires this to its `load()` task.
+    /// Fires when JS invokes `globalThis.__RNW_RELOAD()`.
+    /// The view wires this to its `load()` task.
     public var onReloadRequest: (() -> Void)?
 
     // Swapped out on every reload so the previous bundle's JS heap (modules,
-    // fibers, timers, websockets) and the native UIManager registry get
+    // fibers, timers) and the native UIManager registry get
     // fully torn down. See `recreateHost`.
     private var host: RNWHermesHost
     // Indirection box so the public `eventBus` closure can be built once
@@ -120,12 +120,8 @@ public final class ReactNativeWatchOSHost: ObservableObject {
         }
     }
 
-    /// Tear down the current Hermes runtime and stand up a fresh one. Without
-    /// this, reload would re-evaluate the new bundle on top of the old: old
-    /// fibers never unmount, old `setInterval` callbacks keep firing, the
-    /// native UIManager registry accumulates dead shadow nodes, and the HMR
-    /// WebSocket churns. The old JS heap only goes away when its
-    /// `RNWHermesHost` is released.
+    /// Create a fresh runtime so old fibers, timers and shadow nodes
+    /// cannot survive a bundle reload.
     private func recreateHost() {
         // Hand the old host off so its dealloc — which `dispatch_sync`s
         // onto its JS queue to drop the runtime — doesn't stall main
@@ -241,7 +237,7 @@ public final class ReactNativeWatchOSHost: ObservableObject {
 
     /// Fetch a JS bundle (HTTP(S) or file://) and evaluate it in Hermes.
     /// On every call past the first, the Hermes runtime is recreated so
-    /// the previous bundle's state (modules, fibers, timers, sockets,
+    /// the previous bundle's state (modules, fibers, timers,
     /// shadow nodes) is dropped before the new bundle evaluates.
     ///
     /// The bundle bytes are passed to Hermes verbatim — UTF-8 source from
@@ -260,9 +256,7 @@ public final class ReactNativeWatchOSHost: ObservableObject {
         } else {
             (data, _) = try await URLSession.shared.data(from: url)
         }
-        // Inject `__RNW_DEV_SERVER` before the bundle so dev-support can
-        // set up Fast Refresh + HMR. Skipped for file:// / non-dev — and
-        // it's always source JS, so UTF-8 encode inline.
+        // resolveAssetSource needs Metro's address before the bundle runs.
         if let injection = Self.devServerInjection(for: url) {
             try await evaluate(data: Data(injection.utf8), url: "<rnw-dev-server>")
         }
@@ -277,8 +271,7 @@ public final class ReactNativeWatchOSHost: ObservableObject {
         return (host, url.port ?? (scheme == "https" ? 443 : 8081))
     }
 
-    /// Returns nil for non-dev-server URLs — dev-support no-ops when the
-    /// global is absent.
+    /// Only expose Metro's address for HTTP(S) development bundles.
     private static func devServerInjection(for url: URL) -> String? {
         guard let scheme = url.scheme,
               scheme == "http" || scheme == "https",

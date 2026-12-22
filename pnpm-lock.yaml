@@ -31,6 +31,9 @@ importers:
       react-reconciler:
         specifier: 0.32.0
         version: 0.32.0(react@19.2.3)
+      react-refresh:
+        specifier: 0.14.2
+        version: 0.14.2
       whatwg-fetch:
         specifier: ^3.6.20
         version: 3.6.20
@@ -162,9 +165,6 @@ importers:
       react-reconciler:
         specifier: 0.32.0
         version: 0.32.0(react@19.2.3)
-      react-refresh:
-        specifier: 0.14.2
-        version: 0.14.2
     devDependencies:
       '@babel/core':
         specifier: ^7.25.2
@@ -175,12 +175,6 @@ importers:
       '@types/react-reconciler':
         specifier: ^0.28.9
         version: 0.28.9(@types/react@19.2.14)
-      '@types/ws':
-        specifier: ^8.18.1
-        version: 8.18.1
-      ws:
-        specifier: ^8.21.3
-        version: 8.21.3
 
 packages:
 
