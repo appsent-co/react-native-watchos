@@ -22,7 +22,7 @@ namespace facebook::react {
 // variants use this to avoid self-deadlock when called re-entrantly.
 //
 // Lifetime: this struct is copied by value into every host that calls back
-// into JS, and those hosts outlive the runtime on a Fast Refresh full reload.
+// into JS, and those hosts outlive the runtime on a full reload.
 // The runtime pointer therefore lives in one cell shared by every copy, and
 // every hop re-reads it inside the dispatched block: the host clears the cell
 // on the JS queue ahead of destroying the runtime, so a block queued behind

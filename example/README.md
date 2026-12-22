@@ -103,8 +103,9 @@ error   this is an error
 info    platform: 2 {"ok":true,"list":[1,2,3]}
 ```
 
-Edit `index.watchos.ts` and tap the reload button in the corner — the
-watch re-fetches and re-evaluates without rebuilding the native app.
+Edit a component in `App.tsx` and save. [Fast Refresh](../docs/docs/dx/fast-refresh.md)
+delivers the update over HTTP. In Debug, shake the watch and tap **Reload**
+to fetch a fresh bundle and reset React state.
 
 ## Dev-server endpoint (host / port)
 
@@ -391,103 +392,10 @@ xcodebuild ... -destination 'generic/platform=watchOS' -xcconfig /tmp/arm64_32.x
    also exercised. Record both `canary=` values; libfirefly's `arm64_32`
    build is a tier-3 Rust target and is the more likely one to misbehave.
 
-## WebSocket conformance demo (FireflyDB Stage 2)
-
-`src/demos/WebSocketDemo.tsx` is the acceptance test for the watch runtime's
-`WebSocket` global (`apple/Sources/ReactNativeWatchOSCxx/RNWWebSocket.mm`,
-documented in [`docs/docs/runtime-globals.md`](../docs/docs/runtime-globals.md)).
-It is written against exactly the surface `@fireflydb/core`'s `DomWsConn` /
-`awaitWsOpen` / `RNWebSocketDriver` and `@fireflydb/web`'s
-`WebWebSocketDriver` touch, and its `sdk-*` checks (`sdk-domwsconn`,
-`sdk-rnwebsocketdriver`, `sdk-wsCloseError`, `sdk-backoff-4013`) run a
-verbatim copy of `DomWsConn` + `WsRecvQueue` + `RNWebSocketDriver`, so a
-green run means both SDK drivers work on the watch unchanged —
-`RNWebSocketDriver` is the one `@fireflydb/op-sqlite-driver` composes by
-default on its watch entry, and it carries the JWT in React Native's
-`new WebSocket(url, protocols, { headers })` argument. It mounts at app
-launch like every gallery demo, so the result shows up in Metro without
-navigating.
-
-`scripts/ws-echo-server.js` is the fixture it drives (Node `ws`, an example
-devDependency). Paths: `/echo` (text + binary echo, selects the **first**
-offered subprotocol, the relay's rule), `/noproto` (selects none),
-`/headers` (selects the first offer, then sends the upgrade request's
-headers back as one JSON text frame — what the server actually saw),
-`/close1013` and `/close?code=&reason=&delay=` (server-initiated closes),
-`/drop` (TCP destroyed with no close frame → unclean 1006), `/reject` (401 on
-the upgrade). Over plain HTTP it serves `GET /` (the ArrayBuffer check) and
-`POST /log` (the demo's transcript).
-
-```sh
-cd example
-node scripts/ws-echo-server.js            # port 8099, leave running
-npx expo start --port 8092 > /tmp/metro.log 2>&1 &
-cd ios && xcodebuild -workspace watchosexample.xcworkspace -scheme watch \
-  -configuration Debug -destination 'platform=watchOS Simulator,id=<watch UDID>' \
-  -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO RNW_DEV_SERVER_PORT=8092 build
-xcrun simctl install <watch UDID> /tmp/dd/Build/Products/Debug-watchsimulator/watch.app
-xcrun simctl launch  <watch UDID> com.appsent.watchosexample.watch
-grep 'WebSocketDemo' /tmp/metro.log   # or the echo server's own stdout
-```
-
-Each check prints one greppable line — `[WebSocketDemo] PASS|FAIL <name>:
-<detail>` — followed by `[WebSocketDemo] DONE pass=<n> fail=<m>`. A check
-that needs the public internet (`tls-public`, against
-`wss://echo.websocket.org`) reports `WARN` instead of `FAIL` when it cannot
-connect and is left out of the gate. The demo reports through two channels
-because the `console.*` pipe only reaches the Metro that served the bundle
-(a Release build, a physical watch, or a Metro restarted under a running app
-loses it), and Metro prints the lines in arrival order rather than emission
-order: the fixture server's stdout (`watch | …` lines, from one `POST /log`
-at the end) always has the ordered transcript.
-
-Touching `RNWWebSocket.mm` means rebuilding the prebuilt
-`ReactNativeWatchOSCxx.xcframework` (`pnpm build:xcframework` at the repo
-root — or, with the Hermes / JSI / reactcommon slices already in `build/`,
-just steps 3–5 of `scripts/build-xcframework.sh`) before the app build picks
-it up; the `[CP] Copy XCFrameworks` phase copies it on every build.
-
-Status on the rewritten shim (Apple Watch Series 11 42mm simulator, watchOS
-26.4): **`DONE pass=38 fail=0`** — every WebSocket check passes, including
-the four SDK checks, `binary-echo-8mib`, `close-1006-drop` /
-`close-follows-error` (a `close` after every transport failure),
-`microtask-drain` (`event,micro,timer`), `runtime-queueMicrotask` (it
-reported `pass=30 fail=1` before `polyfills` installed `queueMicrotask`),
-and the checks added after review: `headers-forwarded` /
-`headers-with-protocols` / `headers-invalid` (React Native's `{ headers }`
-argument reaches the upgrade request, `Authorization` included, the
-handshake fields URLSession owns are dropped, CRLF and non-token names are
-refused), `sdk-rnwebsocketdriver` (the SDK's default RN driver, verbatim,
-sees its bearer on the server side), `text-echo-nul` (a text frame with an
-embedded U+0000 is byte-exact — the receive path used to stop at the first
-NUL) and `close-1013` / `close-1012-1014` / `sdk-wsCloseError` (see
-below). Baseline on the pre-rewrite shim was `pass=7 fail=22`.
-
-One close-code subtlety is worth knowing because the relay depends on it.
-`URLSessionWebSocketTask.CloseCode` has no case for 1012–1014, and 1013 is
-`WS_CLOSE_TRY_AGAIN_LATER`, the relay's back-off signal. URLSession reports
-those three as 1005 — but hands the *raw close-frame payload* (the two-byte
-code, then the reason) over as the reason: measured on macOS and on the
-watch, `1013 "slow down"` arrives as `03 f5 73 6c 6f 77 20 64 6f 77 6e`,
-while a genuine no-code close arrives as 1005 with an empty reason and every
-code in the enum arrives with its reason only. Since RFC 6455 only ever
-puts a reason after a code, "1005 with bytes" is unambiguous and the shim
-decodes the real code and reason back. `close-1013`, `close-1012-1014`
-(1012, 1014, a 1013 with no reason and one with a NUL in the reason) and
-`sdk-wsCloseError` (a 1013 through the SDK's own `DomWsConn`, rejecting
-`recv()` with `WsCloseError(1013, 'slow down')`, which is exactly what
-`isTryAgainLater` tests) pin this; `close-1011-reason` and
-`sdk-backoff-4013` cover the ordinary path. An earlier version of the shim
-decoded the reason through an `NSString` round trip, which returned nil on
-the `0xf5` byte — so the same close read as `1005 reason=""` and was
-recorded as a deviation. It is not one.
-
 ## Runtime probe (FireflyDB Stage 2 regression check)
 
-`src/demos/RuntimeProbeDemo.tsx` asserts every global the FireflyDB JS SDK
-needs from the watch runtime, in the exact shape the SDK uses it (each
-check names the `@fireflydb/core` source line it protects). It mounts at
-launch like every gallery demo and prints one line per check:
+`src/demos/RuntimeProbeDemo.tsx` checks watch runtime globals and offline
+FireflyDB initialization. It mounts at launch and prints one line per check.
 
 ```
 [RuntimeProbe] PASS <name>: <detail>
@@ -500,9 +408,9 @@ SDK's 0x8000-chunk fallback at 32773 bytes, invalid input, the 43-char
 base64url peer id, which `base64.ts` branch is live); binary / numeric (`DataView`
 BigInt64 round trip, BigInt exactness above 2^53); scheduling (timers,
 `queueMicrotask` ordering, `setImmediate` staying a macrotask,
-`Symbol.asyncIterator`, `for await` over the SDK's `WsRecvQueue` shape,
-the unhandled-rejection tracker); and platform (`WebSocket` presence,
-with conformance checked by the WebSocket demo).
+`Symbol.asyncIterator`, `for await`, the unhandled-rejection tracker).
+The networking check verifies that `fetch` and `XMLHttpRequest` are available
+and that the runtime exposes neither `WebSocket` nor its native factory.
 
 The final checks load `@fireflydb/op-sqlite-driver` and `@fireflydb/core`
 and run `loadOrCreateDeviceKey` over the SDK's `InMemorySecureStorage`.
@@ -525,25 +433,10 @@ released with the probe. Device keys are ephemeral: nothing is retained
 across app launches. `@fireflydb/core` is an explicit dependency because
 an unresolvable `require` breaks the bundle at build time.
 
-Fast Refresh full reloads with sockets in flight were also exercised on
-this build (and repeated after the native hosts learned to release their
-JSI handles on the JS queue only — see [Runtime globals →
-Scheduling](../docs/docs/runtime-globals.md#scheduling)): six fresh
-launches each force-reloaded 3–6 s in (touching the
-bundle entry, which has no root boundary, so Metro's update ends in
-`performFullRefresh` → `__RNW_RELOAD` → a new `RNWHermesHost` while the
-old one — HMR socket, demo sockets, XHR, timers — is torn down on a
-utility queue), twelve full reloads in all, every process surviving with
-its PID and no crash report. The runtime pointer every native host copies
-now lives in a shared cell the host clears on the JS queue ahead of
-destroying the runtime, so a callback queued behind the teardown no-ops
-instead of draining microtasks on freed memory. The one `watchOS ERR` a
-reload does print is `Failed to install op-sqlite … JSI bindings`: op-sqlite
-refuses to install on a second runtime in the same process (the plan's
-dev-only gap G12), so the demos do not remount after a reload — relaunch
-the app when touching DB code.
+When changing database code, relaunch the app. A manual reload creates
+a second Hermes runtime in the same process, which can prevent op-sqlite
+from reinstalling its JSI bindings.
 
-Touching `RNWHermesHost.mm` means rebuilding the prebuilt
-`ReactNativeWatchOSCxx.xcframework` (see the WebSocket section). Run the
-probe on a paired physical watch as well to verify device behavior.
-
+After changing the native host, run `pnpm build:xcframework` from the
+repository root before rebuilding the app. Run the probe on a physical
+watch as well as the simulator.

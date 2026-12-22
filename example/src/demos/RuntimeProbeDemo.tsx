@@ -7,11 +7,8 @@ import {
   foregroundStyle,
 } from '@appsent-co/react-native-watchos/renderer';
 
-/// Regression probe for the watch runtime's globals — every one the
-/// FireflyDB JS SDK (`@fireflydb/core` + `@fireflydb/op-sqlite-driver`)
-/// touches, asserted against the exact shape the SDK uses (the source
-/// location is named next to each check). It mounts at app launch like every
-/// gallery demo, so the result shows up in Metro without navigating:
+/// Regression probe for watch runtime globals and offline FireflyDB use.
+/// It mounts at app launch so results appear in Metro without navigation:
 ///
 ///   [RuntimeProbe] PASS <name>: <detail>
 ///   [RuntimeProbe] FAIL <name>: <detail>
@@ -46,7 +43,8 @@ const G = globalThis as unknown as {
   clearTimeout: (id: number) => void;
   setInterval: (cb: () => void, ms: number) => number;
   clearInterval: (id: number) => void;
-  WebSocket?: unknown;
+  XMLHttpRequest?: unknown;
+  fetch?: unknown;
   Buffer?: unknown;
   HermesInternal?: HermesInternalLike;
   ErrorUtils?: ErrorUtilsLike;
@@ -518,11 +516,13 @@ const CHECKS: readonly [string, Check][] = [
   // -- platform -------------------------------------------------------------
 
   [
-    'websocket-present',
+    'networking',
     () => {
-      // Conformance is WebSocketDemo's job; only presence is asserted here.
-      assert(typeof G.WebSocket === 'function', `typeof=${typeof G.WebSocket}`);
-      return 'typeof=function (conformance: WebSocketDemo)';
+      assert(typeof G.XMLHttpRequest === 'function', 'missing XMLHttpRequest');
+      assert(typeof G.fetch === 'function', 'missing fetch');
+      assert(!('WebSocket' in G), 'unexpected WebSocket global');
+      assert(!('__RNW_ws_connect' in G), 'unexpected socket factory');
+      return 'XMLHttpRequest and fetch available';
     },
   ],
   [
@@ -630,7 +630,7 @@ const CHECKS: readonly [string, Check][] = [
         entry.createFireflyClient({
           databaseID: 'rnw-probe',
           dbName: 'rnw-probe',
-          relayUrl: 'wss://relay.invalid/v1/sync',
+          relayUrl: '', // Required by the driver but unused by offline init().
           developerPubkey: developer.publicKey,
           migrations: [envelope],
           token: { getToken: async () => '' },

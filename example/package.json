@@ -19,15 +19,12 @@
     "react": "19.2.3",
     "react-native": "0.86.3",
     "react-native-get-random-values": "2.0.0",
-    "react-reconciler": "0.32.0",
-    "react-refresh": "0.14.2"
+    "react-reconciler": "0.32.0"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
     "@types/react": "^19.1.0",
-    "@types/react-reconciler": "^0.28.9",
-    "@types/ws": "^8.18.1",
-    "ws": "^8.21.3"
+    "@types/react-reconciler": "^0.28.9"
   },
   "engines": {
     "node": ">=20"

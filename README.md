@@ -6,9 +6,9 @@ Build watchOS apps with React, rendered as native SwiftUI. React
 runs in Hermes on the watch and drives a SwiftUI view tree via JSI — no
 WebViews, no canvas, no compromises.
 
-> ⚠️ Pre-release. The renderer, JS runtime, Fast Refresh, and Watch
-> Connectivity bridge are working end-to-end, but APIs may still change
-> and the non-Expo path is not documented yet.
+> ⚠️ Pre-release. The renderer, JS runtime, and Watch Connectivity
+> bridge work end-to-end, but APIs may still change and the non-Expo
+> path is not documented yet.
 
 ## Quick start (Expo)
 
@@ -59,11 +59,10 @@ digital crown rotation and sensory feedback. See
 [`src/modifiers/`](./src/modifiers/) for the full surface.
 
 **JS runtime** — Hermes embedded on watchOS via JSI, with `console.*`,
-timers, `queueMicrotask`, `fetch` / `XMLHttpRequest`, a WHATWG `WebSocket`
-(subprotocols, React Native's `{ headers }` argument, binary frames as
-`ArrayBuffer`, `addEventListener`, `close(code, reason)`) and
-`Symbol.asyncIterator` installed; `atob` / `btoa` and `BigInt` come from
-Hermes itself. See [`docs/docs/runtime-globals.md`](./docs/docs/runtime-globals.md).
+timers, `queueMicrotask`, `fetch` / `XMLHttpRequest`, and `Symbol.asyncIterator`.
+Hermes provides `atob` / `btoa` and `BigInt`. The watch runtime omits
+`WebSocket` because [watchOS restricts low-level networking](https://developer.apple.com/documentation/technotes/tn3135-low-level-networking-on-watchos).
+See [Runtime globals](./docs/docs/runtime-globals.md).
 
 **TurboModules** — Create native modules in Swift / Obj-C++ and call
 them from JS with full codegen support.
@@ -73,9 +72,9 @@ context sync, reachability and activation state, binary payloads —
 exposed from [`src/watchConnectivity/`](./src/watchConnectivity/).
 
 **Dev experience** — Metro `?platform=watchos` resolution via
-`withWatchosMetro`, Fast Refresh over WebSocket, shake-to-reload
-(~2.3g), on-device error toast, and `console.*` forwarded to the Metro
-terminal.
+`withWatchosMetro`, [Fast Refresh](./docs/docs/dx/fast-refresh.md) over
+HTTP, on-device error toasts, and `console.*` forwarded to the Metro
+terminal. In Debug, shake the watch and tap **Reload** for a fresh runtime.
 
 **Expo plugin** — Wires the Swift Package into your watch target, runs
 autolinking with a customizable watchOS deployment target, installs the

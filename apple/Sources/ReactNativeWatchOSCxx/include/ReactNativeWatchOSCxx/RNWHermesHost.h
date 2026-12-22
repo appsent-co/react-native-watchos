@@ -37,9 +37,8 @@ typedef NS_ENUM(NSInteger, RNWLogLevel) {
 /// roots send `@[]`; never nil.
 @property (nonatomic, copy, nullable) void (^onCommit)(NSArray<RNWShadowNodeSnapshot *> *root);
 
-/// Called on the main queue when JS invokes `globalThis.__RNW_RELOAD()`
-/// (Fast Refresh full-reload path). Dispatched async off the current JS
-/// callstack so the runtime can safely re-evaluate.
+/// Called asynchronously on the main queue when JS invokes
+/// `globalThis.__RNW_RELOAD()`.
 @property (nonatomic, copy, nullable) void (^onReloadRequest)(void);
 
 /// Bridge from SwiftUI action closures into `globalThis.__RNW_EVENTS.dispatch`.

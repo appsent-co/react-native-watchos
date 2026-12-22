@@ -15,7 +15,6 @@ import { SheetDemo } from './SheetDemo';
 import { SQLiteDemo } from './SQLiteDemo';
 import { StepperDemo } from './StepperDemo';
 import { TextInputDemo } from './TextInputDemo';
-import { WebSocketDemo } from './WebSocketDemo';
 
 export interface DemoEntry {
   /// Display name in the gallery list and the destination's navigation title.
@@ -55,5 +54,4 @@ export const DEMOS: readonly DemoEntry[] = [
     icon: 'character.cursor.ibeam',
     Component: TextInputDemo,
   },
-  { name: 'WebSocket', icon: 'antenna.radiowaves.left.and.right', Component: WebSocketDemo },
 ];

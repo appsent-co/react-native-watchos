@@ -575,7 +575,7 @@ private:
 
 void rnwInstallXHR(jsi::Runtime &rt,
                    facebook::react::RNWJSQueue jsQueue) {
-    // Same `new`-host-function workaround as rnwInstallWebSocket.
+    // Wrap the host factory in a JS constructor so `new XMLHttpRequest()` works.
     auto factory = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "__RNW_create_xhr"),

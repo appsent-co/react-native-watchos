@@ -1,10 +1,12 @@
 // @ts-check
 
 const path = require('path');
+const { createHmrServer, createRefreshHandler } = require('./watchRefresh');
 
 const WATCHOS_PLATFORM = 'watchos';
 const WATCHOS_CONDITIONS = ['react-native'];
 const LOG_PATH = '/__watchos_log';
+const REFRESH_PATH = '/__watchos_refresh?';
 // Tiny stand-in for the `react-native` package. Aliasing the bare name to
 // this file on `watchos` keeps `TurboModuleRegistry` reachable via the
 // standard `import ... from 'react-native'` ergonomic without dragging in
@@ -23,11 +25,8 @@ const SUPPORT_PACKAGE_PATCHED = Symbol.for(
 );
 
 /**
- * Extend a Metro config so that Metro recognises `watchos` as a platform
- * AND exposes a tiny POST endpoint at `/__watchos_log` that the watchOS
- * host posts JS errors / logs to. Anything received there is printed to
- * the Metro CLI terminal so the watch can surface failures without
- * needing the device-side error screen.
+ * Register watchOS resolution, HTTP delivery of Fast Refresh updates,
+ * and the `/__watchos_log` endpoint for the watch's console output.
  *
  * With `watchos` registered, the resolver tries `foo.watchos.{ts,tsx,js,jsx}`
  * before falling back to `foo.{ts,tsx,js,jsx}` whenever Metro is asked for
@@ -108,7 +107,13 @@ function withWatchosMetro(config) {
     const base = previousEnhance
       ? previousEnhance(middleware, metroServer)
       : middleware;
+    const refresh = createRefreshHandler(() =>
+      createHmrServer(metroServer, config)
+    );
     return (req, res, next) => {
+      if (req.method === 'POST' && req.url?.startsWith(REFRESH_PATH)) {
+        return refresh(req, res);
+      }
       if (req.url === LOG_PATH && req.method === 'POST') {
         handleWatchosLog(req, res);
         return;

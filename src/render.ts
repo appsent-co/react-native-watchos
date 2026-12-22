@@ -29,14 +29,7 @@ const Reconciler = (
   injectIntoDevTools: () => boolean;
 };
 
-// React 19's react-reconciler dropped the auto-registration with the
-// DevTools global hook that older versions did at module-import time.
-// Consumers must now invoke `injectIntoDevTools()` to publish the
-// `scheduleRefresh` / `scheduleRoot` helpers React Refresh reads through
-// `__REACT_DEVTOOLS_GLOBAL_HOOK__`. Without this, Fast Refresh updates
-// arrive, modules re-evaluate, and `performReactRefresh()` runs — but
-// React has no registered renderer to forward the swap to, so the
-// fiber tree never re-renders.
+// React 19 renderers register explicitly when a DevTools hook is present.
 Reconciler.injectIntoDevTools();
 
 // Forward React's error callbacks to `console.error`. The watch host
