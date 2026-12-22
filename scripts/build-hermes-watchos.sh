@@ -92,11 +92,22 @@ fi
 # Configure Hermes for watchOS
 echo "Configuring Hermes for $PLATFORM_NAME..."
 
+# Both watch SDKs support arm64. CMake 3.31 can misread Xcode 27's
+# multiline libSystem.tbd and select the simulator SDK for a device slice.
+# Every architecture in this framework belongs to the same platform.
+sdk_path="$(xcrun --sdk "$PLATFORM_NAME" --show-sdk-path)"
+IFS=';' read -r -a target_archs <<< "$ARCHS"
+arch_sysroots=""
+for arch in "${target_archs[@]}"; do
+  arch_sysroots="${arch_sysroots:+$arch_sysroots;}$sdk_path"
+done
+
 "$CMAKE_BINARY" \
   -S "$HERMES_SOURCE_DIR" \
   -B "$BUILD_DIR/$PLATFORM_NAME" \
   -DHERMES_APPLE_TARGET_PLATFORM:STRING="$PLATFORM_NAME" \
   -DCMAKE_OSX_ARCHITECTURES:STRING="$ARCHS" \
+  -DCMAKE_APPLE_ARCH_SYSROOTS:STRING="$arch_sysroots" \
   -DCMAKE_OSX_DEPLOYMENT_TARGET:STRING="$DEPLOYMENT_TARGET" \
   -DHERMES_ENABLE_DEBUGGER:BOOLEAN="$enable_debugger" \
   -DHERMES_ENABLE_INTL:BOOLEAN=false \
