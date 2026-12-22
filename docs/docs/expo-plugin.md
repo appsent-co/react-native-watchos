@@ -25,6 +25,17 @@ in `app.json` is `@appsent-co/react-native-watchos`.
 > TODO: document the plugin's options (deployment target, custom
 > entry file, codegen overrides).
 
+## Release bundles
+
+After updating the plugin, run `npx expo prebuild -p ios` to refresh the
+watch target's bundle phase. It exports the watch entry through Metro,
+then compiles it with the `hermesc` built alongside the watch runtime.
+The phone's React Native version can use a different bytecode format.
+
+If the Mac cannot run the packaged compiler, Xcode prints a warning and
+keeps the minified JavaScript in `main.jsbundle`. The watch can load
+that file directly, with extra compilation work at startup.
+
 ## Dev-server endpoint
 
 `ReactNativeWatchOSHost.defaultBundleURL()` (what the template

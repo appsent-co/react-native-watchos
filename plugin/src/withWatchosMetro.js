@@ -125,39 +125,45 @@ function withWatchosMetro(config) {
  * React Native for a platform after every resolution on non-web
  * platforms (to redirect `react-native` on tvOS / macOS forks). The
  * helper throws for platforms it doesn't know, and `watchos` isn't one
- * of them. Wrap Expo's own instance so it answers `null` for watchos,
- * the same as `web`. Expo re-exports the helper through live getters,
- * so replacing it on the source module is enough.
+ * of them. Expo 58 exposes read-only getters even on the source module.
+ * Wrap only the entry point the CLI requires at resolution time, leaving
+ * the underlying autolinker and all other exports alone.
  *
  * @param {string} projectRoot Directory to resolve `expo` from.
  */
 function patchAutolinkingSupportPackage(projectRoot) {
-  let platforms;
+  let entry;
+  let autolinking;
   try {
-    const expoExports = require.resolve(
-      'expo/internal/unstable-autolinking-exports',
-      { paths: [projectRoot] }
-    );
-    const autolinkingDir = path.dirname(
-      require.resolve('expo-modules-autolinking/package.json', {
-        paths: [path.dirname(expoExports)],
-      })
-    );
-    platforms = require(path.join(autolinkingDir, 'build', 'platforms'));
+    entry = require.resolve('expo/internal/unstable-autolinking-exports', {
+      paths: [projectRoot],
+    });
+    autolinking = require(entry);
   } catch {
     // Older Expo without the helper, or no Expo at all — nothing to do.
     return;
   }
 
-  const original = platforms.getSupportPackageForPlatform;
-  if (typeof original !== 'function' || original[SUPPORT_PACKAGE_PATCHED]) {
+  const cached = require.cache[entry];
+  const original = autolinking.getSupportPackageForPlatform;
+  if (
+    !cached ||
+    typeof original !== 'function' ||
+    original[SUPPORT_PACKAGE_PATCHED]
+  ) {
     return;
   }
   /** @param {string} platform */
   const patched = (platform) =>
     platform === WATCHOS_PLATFORM ? null : original(platform);
   patched[SUPPORT_PACKAGE_PATCHED] = true;
-  platforms.getSupportPackageForPlatform = patched;
+  cached.exports = Object.defineProperties(
+    {},
+    {
+      ...Object.getOwnPropertyDescriptors(autolinking),
+      getSupportPackageForPlatform: { value: patched, enumerable: true },
+    }
+  );
 }
 
 /**

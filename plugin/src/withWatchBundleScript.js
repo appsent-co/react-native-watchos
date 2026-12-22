@@ -57,30 +57,36 @@ const withWatchBundleScript = (
         );
       }
 
-      // Re-running `expo prebuild` without --clean must not duplicate the phase.
+      // Update older generated scripts on an incremental prebuild.
       const phases = target.props.buildPhases;
-      if (
-        phases.some(
-          (p) => PBXShellScriptBuildPhase.is(p) && p.props.name === PHASE_NAME
-        )
-      ) {
-        return cfg;
-      }
-
-      const phase = target.createBuildPhase(PBXShellScriptBuildPhase, {
+      const existing = phases.find(
+        (p) => PBXShellScriptBuildPhase.is(p) && p.props.name === PHASE_NAME
+      );
+      const options = {
         name: PHASE_NAME,
         shellPath: '/bin/sh',
         shellScript: buildScript({ bundleName, entryFile }),
         outputPaths: [
           `$(CONFIGURATION_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/${bundleName}.jsbundle`,
         ],
-      });
-
-      // createBuildPhase appends; move it right after Sources so a compile
-      // error fails the build before we spend time bundling.
-      phases.splice(phases.indexOf(phase), 1);
-      const sourcesIdx = phases.findIndex((p) => PBXSourcesBuildPhase.is(p));
-      phases.splice(sourcesIdx >= 0 ? sourcesIdx + 1 : phases.length, 0, phase);
+      };
+      if (existing) {
+        if (existing.props.shellScript === options.shellScript) return cfg;
+        Object.assign(existing.props, options);
+      } else {
+        const phase = target.createBuildPhase(
+          PBXShellScriptBuildPhase,
+          options
+        );
+        // Place the phase after Sources so compile errors fail before bundling.
+        phases.splice(phases.indexOf(phase), 1);
+        const sourcesIdx = phases.findIndex((p) => PBXSourcesBuildPhase.is(p));
+        phases.splice(
+          sourcesIdx >= 0 ? sourcesIdx + 1 : phases.length,
+          0,
+          phase
+        );
+      }
 
       fs.writeFileSync(pbxprojPath, json.build(project.toJSON()));
       return cfg;
@@ -155,18 +161,13 @@ function buildScript({ bundleName, entryFile }) {
     '  --minify true \\',
     '  --bytecode false \\',
     '  --assets-dest "$DEST"',
-    // Pre-compile the JS bundle to Hermes bytecode (.hbc) so the watch
-    // runtime skips parse+compile on every cold start. Bundle name on
-    // disk stays `.jsbundle`; Hermes detects bytecode vs source from
-    // the file's magic header. Uses the hermesc that ships with
-    // react-native (matches the host Hermes version we link against).
-    //
-    // `require.resolve` handles pnpm/yarn-workspace hoisting — RN may
-    // be in node_modules/ or hoisted to the workspace root.
-    "HERMESC_BIN=\"$(\"$NODE_BINARY\" --print \"require('path').join(require('path').dirname(require.resolve('react-native/package.json')), 'sdks/hermesc/osx-bin/hermesc')\")\"",
-    'if [ ! -x "$HERMESC_BIN" ]; then',
-    '  echo "error: hermesc not found at $HERMESC_BIN" >&2',
-    '  exit 1',
+    // Only the compiler built alongside the watch XCFramework is guaranteed
+    // to match its bytecode version. The host also accepts JS source when
+    // using older artifacts or a Mac that cannot run the packaged compiler.
+    "HERMESC_BIN=\"$(\"$NODE_BINARY\" --print \"require('path').join(require('path').dirname(require.resolve('@appsent-co/react-native-watchos/package.json')), 'build/xcframework/hermesc')\")\"",
+    'if [ ! -x "$HERMESC_BIN" ] || ! "$HERMESC_BIN" -version >/dev/null; then',
+    '  echo "warning: watchOS hermesc unavailable, keeping the minified JS bundle" >&2',
+    '  exit 0',
     'fi',
     `"$HERMESC_BIN" -emit-binary -out "$DEST/${bundleName}.hbc" "$DEST/${bundleName}.jsbundle"`,
     `mv "$DEST/${bundleName}.hbc" "$DEST/${bundleName}.jsbundle"`,
