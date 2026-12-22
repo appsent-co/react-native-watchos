@@ -57,6 +57,20 @@ const withWatchBundleScript = (
         );
       }
 
+      // Xcode copies files in synchronized groups into the app by default.
+      // Keep the CocoaPods helper out of the watch app's resources.
+      let changed = false;
+      for (const group of target.props.fileSystemSynchronizedGroups ?? []) {
+        for (const { props } of group.props.exceptions ?? []) {
+          if (!('target' in props) || props.target !== target) continue;
+          const files = (props.membershipExceptions ??= []);
+          if (!files.includes('pods.rb')) {
+            files.push('pods.rb');
+            changed = true;
+          }
+        }
+      }
+
       // Update older generated scripts on an incremental prebuild.
       const phases = target.props.buildPhases;
       const existing = phases.find(
@@ -70,10 +84,7 @@ const withWatchBundleScript = (
           `$(CONFIGURATION_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/${bundleName}.jsbundle`,
         ],
       };
-      if (existing) {
-        if (existing.props.shellScript === options.shellScript) return cfg;
-        Object.assign(existing.props, options);
-      } else {
+      if (!existing) {
         const phase = target.createBuildPhase(
           PBXShellScriptBuildPhase,
           options
@@ -86,9 +97,15 @@ const withWatchBundleScript = (
           0,
           phase
         );
+        changed = true;
+      } else if (existing.props.shellScript !== options.shellScript) {
+        Object.assign(existing.props, options);
+        changed = true;
       }
 
-      fs.writeFileSync(pbxprojPath, json.build(project.toJSON()));
+      if (changed) {
+        fs.writeFileSync(pbxprojPath, json.build(project.toJSON()));
+      }
       return cfg;
     },
   ]);
