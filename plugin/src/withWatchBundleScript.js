@@ -6,11 +6,8 @@ const { withFinalizedMod } = require('@expo/config-plugins');
 const PHASE_NAME = '[RNW] Bundle React Native (watchOS)';
 
 /**
- * Adds a Run Script Build Phase to the watch target that, in Release
- * builds, invokes `expo export:embed --platform watchos` to produce a
- * minified JS bundle and writes it into the watch app's resources
- * (`Bundle.main`). In Debug builds the script no-ops so the dev-server
- * flow remains untouched.
+ * Embed a production bundle for Release and an offline development bundle
+ * for physical Debug builds. The simulator uses Metro on the Mac directly.
  *
  * Registered as a `finalized` mod so it runs after @bacons/apple-targets
  * has created the watch target. The pbxproj is opened with `@bacons/xcode`
@@ -80,6 +77,9 @@ const withWatchBundleScript = (
         name: PHASE_NAME,
         shellPath: '/bin/sh',
         shellScript: buildScript({ bundleName, entryFile }),
+        // Both the Mac's address and the JS dependency graph can change
+        // without any native files changing.
+        alwaysOutOfDate: 1,
         outputPaths: [
           `$(CONFIGURATION_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/${bundleName}.jsbundle`,
         ],
@@ -112,7 +112,7 @@ const withWatchBundleScript = (
 };
 
 /**
- * Shell script body. Skips Debug (dev server handles those), cd's from
+ * Shell script body. Skips Debug simulators, cd's from
  * $PROJECT_DIR (ios/) to the project root (where package.json +
  * metro.config.js live), and writes the bundle straight into the .app's
  * resource folder.
@@ -127,10 +127,15 @@ const withWatchBundleScript = (
 function buildScript({ bundleName, entryFile }) {
   return [
     'set -e',
-    'if [ "$CONFIGURATION" = "Debug" ]; then',
-    '  echo "@appsent-co/react-native-watchos: skipping JS bundle for Debug"',
-    '  exit 0',
-    'fi',
+    'DEV=false',
+    'MINIFY=true',
+    'case "$CONFIGURATION" in',
+    '  *Debug*)',
+    '    if [ "$PLATFORM_NAME" != "watchos" ]; then exit 0; fi',
+    '    DEV=true',
+    '    MINIFY=false',
+    '    ;;',
+    'esac',
     'if [ -f "$PROJECT_DIR/.xcode.env" ]; then',
     '  . "$PROJECT_DIR/.xcode.env"',
     'fi',
@@ -149,6 +154,10 @@ function buildScript({ bundleName, entryFile }) {
     'cd "$PROJECT_DIR/.."',
     'DEST="$CONFIGURATION_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"',
     'mkdir -p "$DEST"',
+    'RNW_DIR="$("$NODE_BINARY" --print "require(\'path\').dirname(require.resolve(\'@appsent-co/react-native-watchos/package.json\'))")"',
+    'if [ "$DEV" = true ]; then',
+    `  "$NODE_BINARY" "$RNW_DIR/plugin/src/writeWatchDevServer.js" "$DEST" "${bundleName}"`,
+    'fi',
     // expo export:embed resolves entry from package.json#main with no
     // platform-suffix support, so we pass --entry-file ourselves.
     // Metro resolves --entry-file relative to its server root (the
@@ -174,14 +183,15 @@ function buildScript({ bundleName, entryFile }) {
     '  --platform watchos \\',
     '  --entry-file "$ENTRY" \\',
     `  --bundle-output "$DEST/${bundleName}.jsbundle" \\`,
-    '  --dev false \\',
-    '  --minify true \\',
+    '  --dev "$DEV" \\',
+    '  --minify "$MINIFY" \\',
     '  --bytecode false \\',
     '  --assets-dest "$DEST"',
+    'if [ "$DEV" = true ]; then exit 0; fi',
     // Only the compiler built alongside the watch XCFramework is guaranteed
     // to match its bytecode version. The host also accepts JS source when
     // using older artifacts or a Mac that cannot run the packaged compiler.
-    "HERMESC_BIN=\"$(\"$NODE_BINARY\" --print \"require('path').join(require('path').dirname(require.resolve('@appsent-co/react-native-watchos/package.json')), 'build/xcframework/hermesc')\")\"",
+    'HERMESC_BIN="$RNW_DIR/build/xcframework/hermesc"',
     'if [ ! -x "$HERMESC_BIN" ] || ! "$HERMESC_BIN" -version >/dev/null; then',
     '  echo "warning: watchOS hermesc unavailable, keeping the minified JS bundle" >&2',
     '  exit 0',

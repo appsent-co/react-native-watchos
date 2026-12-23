@@ -10,29 +10,27 @@ final class ShakeDetector: ObservableObject {
     @Published var shakeCount: Int = 0
 
     private let motionManager = CMMotionManager()
-    private var lastShakeAt: Date = .distantPast
-
-    /// ~1g at rest; a wrist flick peaks ~2.3-3g. Lower fires on arm
-    /// swings; higher misses real shakes.
-    private let triggerG: Double = 2.3
-
-    /// Suppress refires while the same shake rings out.
-    private let debounce: TimeInterval = 0.6
+    private var gesture: ShakeGesture?
 
     func start() {
         guard motionManager.isAccelerometerAvailable,
               !motionManager.isAccelerometerActive else { return }
+        // Core Motion timestamps use seconds since boot.
+        gesture = ShakeGesture(startedAt: ProcessInfo.processInfo.systemUptime)
         motionManager.accelerometerUpdateInterval = 1.0 / 30.0
         motionManager.startAccelerometerUpdates(to: .main) { [weak self] data, _ in
             guard let self, let data else { return }
             let a = data.acceleration
             let mag = sqrt(a.x * a.x + a.y * a.y + a.z * a.z)
-            guard mag > self.triggerG else { return }
-            let now = Date()
-            guard now.timeIntervalSince(self.lastShakeAt) > self.debounce else { return }
-            self.lastShakeAt = now
-            self.shakeCount += 1
+            if self.gesture?.record(magnitude: mag, at: data.timestamp) == true {
+                self.shakeCount += 1
+            }
         }
+    }
+
+    func stop() {
+        motionManager.stopAccelerometerUpdates()
+        gesture = nil
     }
 
     deinit {

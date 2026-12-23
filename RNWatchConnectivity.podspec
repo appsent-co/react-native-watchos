@@ -37,6 +37,7 @@ Pod::Spec.new do |s|
   ]
 
   s.frameworks     = 'WatchConnectivity'
+  s.ios.source_files = 'apple/Sources/WatchConnectivity/RNWMetroRelay.{h,m}'
 
   # iOS slice deps. Each scoped to `:ios` so `pod install` doesn't try
   # to apply them to the watch target (most of these are iOS-only — the

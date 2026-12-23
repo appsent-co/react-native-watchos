@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -48,6 +49,56 @@ function assertPodsExcludedFromWatch(pbxproj) {
       .map(() => props.target.props.name)
   );
   assert.deepEqual(excludedFrom, ['watch']);
+}
+
+function checkDebugBuildPhase(root, pbxproj) {
+  const project = XcodeProject.open(pbxproj);
+  const watch = project.rootObject.props.targets.find(
+    (target) => target.props.name === 'watch'
+  );
+  const phase = watch.props.buildPhases.find((phase) =>
+    phase.props.name?.startsWith('[RNW] Bundle')
+  );
+  assert.equal(Number(phase.props.alwaysOutOfDate), 1);
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  symlinkSync(process.execPath, join(bin, 'node'));
+  writeFileSync(join(root, 'index.watchos.tsx'), '');
+  writeFileSync(join(bin, 'scutil'), '#!/bin/sh\necho build-mac\n', {
+    mode: 0o755,
+  });
+  writeFileSync(join(bin, 'npx'), '#!/bin/sh\necho "$@" > export-args\n', {
+    mode: 0o755,
+  });
+  const build = (platform) =>
+    execFileSync('/bin/sh', ['-c', phase.props.shellScript], {
+      cwd: root,
+      env: {
+        PATH: bin + ':' + process.env.PATH,
+        NODE_BINARY: join(bin, 'node'),
+        PROJECT_DIR: join(root, 'ios'),
+        CONFIGURATION: 'Debug',
+        CONFIGURATION_BUILD_DIR: join(root, 'out'),
+        UNLOCALIZED_RESOURCES_FOLDER_PATH: 'Watch.app',
+        PLATFORM_NAME: platform,
+        RCT_METRO_PORT: '8181',
+      },
+    });
+  const manifest = join(root, 'out/Watch.app/RNWDevServer.json');
+  build('watchsimulator');
+  assert.ok(!existsSync(manifest));
+  assert.ok(!existsSync(join(root, 'export-args')));
+  build('watchos');
+  const device = JSON.parse(readFileSync(manifest, 'utf8'));
+  assert.equal(device.hosts[0], 'build-mac.local');
+  assert.equal(device.port, 8181);
+  assert.equal(device.bundleName, 'main');
+  const args = readFileSync(join(root, 'export-args'), 'utf8');
+  assert.match(args, /expo export:embed --platform watchos/);
+  assert.match(
+    args,
+    /Watch.app\/main.jsbundle --dev true --minify false --bytecode false --assets-dest/
+  );
 }
 
 test('prebuild generates specs with RN 0.88 script exports and excludes pods.rb', async (t) => {
@@ -112,6 +163,7 @@ test('prebuild generates specs with RN 0.88 script exports and excludes pods.rb'
   assert.match(project, /WatchAppSpecs-generated\.mm in Sources/);
   assert.match(project, /RNWatchConnectivitySpec-generated\.mm in Sources/);
   assertPodsExcludedFromWatch(pbxproj);
+  checkDebugBuildPhase(root, pbxproj);
 
   // Simulate upgrading an existing project whose comments were rewritten
   // by apple-targets, then rerun the same finalized mods without --clean.

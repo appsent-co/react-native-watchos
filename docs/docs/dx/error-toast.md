@@ -1,14 +1,30 @@
 ---
-title: Error toast & shake reload
+title: Errors and reloading
 sidebar_position: 3
 ---
 
-# Error toast & shake reload
+# Errors and reloading
 
-In dev builds, JS errors surface on-device as a toast via
-[`ErrorToast`](https://github.com/appsent-co/react-native-watchos/blob/main/apple/Sources/ReactNativeWatchOS/DevSupport/ErrorToast.swift),
-and a quick shake (~2.3 g threshold) reloads the JS bundle via
-[`ShakeDetector`](https://github.com/appsent-co/react-native-watchos/blob/main/apple/Sources/ReactNativeWatchOS/DevSupport/ShakeDetector.swift).
+`ReactNativeWatchOSView` shows a spinner while the bundle loads and the
+React view is empty. If loading fails, tap **Reload** to retry. In Debug,
+scroll through the error message and the requested bundle URL to check
+which Metro server the watch tried to reach. These details are available
+even if the watch is offline.
 
-`console.*` from JS is forwarded to the Metro terminal — same
-ergonomics as standard React Native debugging, just on a tiny screen.
+While the app is running, JavaScript errors show a dismissible banner.
+The watch sends Debug console messages and bundle errors to the
+[configured Metro server](../expo-plugin#dev-server-endpoint).
+
+## Open the dev menu
+
+In Debug, shake the watch and tap **Reload** to fetch a fresh bundle.
+The detector ignores the first second after the view appears, then looks
+for three separate acceleration peaks of at least 3.2 g within half a
+second. A single spike from raising your wrist won't open the menu.
+
+To disable motion detection, pass `shakeToOpenDevMenu: false` in
+`ContentView.swift`. The load error screen still offers **Reload**.
+
+```swift
+ReactNativeWatchOSView(bundleURL: bundleURL, shakeToOpenDevMenu: false)
+```

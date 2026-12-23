@@ -24,6 +24,10 @@ and patches your `app.json` to register the
 [`@appsent-co/react-native-watchos`](./plugin/src/index.js) config plugin after
 `@bacons/apple-targets`.
 
+When `app.json` supplies `expo.name` or `expo.icon`, `init` fills in the
+corresponding `displayName` and `icon` in `targets/<name>/expo-target.config.json`.
+Expo prebuild generates the watch icon in `targets/<name>/Assets.xcassets/`.
+
 Add the Metro helper to your [`metro.config.js`](./example/metro.config.js)
 so Metro resolves `*.watchos.{ts,tsx,js,jsx}` for `?platform=watchos`
 requests:
@@ -73,12 +77,20 @@ exposed from [`src/watchConnectivity/`](./src/watchConnectivity/).
 
 **Dev experience** — Metro `?platform=watchos` resolution via
 `withWatchosMetro`, [Fast Refresh](./docs/docs/dx/fast-refresh.md) over
-HTTP, on-device error toasts, and `console.*` forwarded to the Metro
-terminal. In Debug, shake the watch and tap **Reload** for a fresh runtime.
+HTTP or HTTPS, and `console.*` forwarded to the Metro terminal. Debug
+builds show bundle errors and a **Reload** button on the watch. Shake
+the watch and tap **Reload** to reset a running app.
+
+**Physical watches** — Debug builds try Metro directly, then through
+the paired iPhone's Debug app via WatchConnectivity. Both routes support
+Fast Refresh and console logs without a tunnel or manual host setting.
+If neither works, the watch runs the embedded Debug bundle. Tap **Reload**
+to retry Metro. See
+[Dev-server endpoint](./docs/docs/expo-plugin.md#dev-server-endpoint).
 
 **Expo plugin** — Wires the Swift Package into your watch target, runs
 autolinking with a customizable watchOS deployment target, installs the
-Release bundle build phase (`expo export:embed --platform watchos`),
+watch bundle build phase (`expo export:embed --platform watchos`),
 runs codegen for the WatchConnectivity spec, and keeps the runtime's
 Info.plist keys in `targets/<name>/Info.plist` (dev-server host/port as
 `$(RNW_DEV_SERVER_HOST)` / `$(RNW_DEV_SERVER_PORT)` build settings, the

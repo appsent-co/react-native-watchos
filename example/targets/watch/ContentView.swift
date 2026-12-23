@@ -9,7 +9,7 @@
 //   - Release: a file:// URL to `main.jsbundle` written into the watch
 //     `.app` by the Expo plugin's Run Script Build Phase.
 //
-// In DEBUG builds, shake the watch (~2.3g) to open the dev menu (reload).
+// In DEBUG builds, shake the watch to open the dev menu and tap Reload.
 // Requires `NSMotionUsageDescription` in this target's Info.plist.
 
 import SwiftUI
@@ -25,8 +25,8 @@ struct ContentView: View {
     // the `example/` prefix (or just omit the `entry:` arg — the default is
     // already `"index.watchos"`).
     //
-    // 127.0.0.1:8081 works from the watchOS Simulator (shares the host's
-    // loopback) when Metro is on the default port. Without editing this
+    // The simulator uses 127.0.0.1:8081. Physical watches try the build
+    // Mac, then the paired iPhone, then the embedded Debug bundle. Without editing this
     // file, the DEBUG endpoint can be overridden through the
     // `RNWDevServerHost` / `RNWDevServerPort` Info.plist keys, which this
     // target's Info.plist wires to the `RNW_DEV_SERVER_HOST` /
@@ -36,6 +36,8 @@ struct ContentView: View {
     //   - physical watch reaching the Mac's LAN IP (plain http, allowed by
     //     the NSAllowsLocalNetworking ATS exception in Info.plist):
     //       xcodebuild ... RNW_DEV_SERVER_HOST=192.168.1.42
+    //   - physical watch reaching Metro through an HTTPS tunnel:
+    //       xcodebuild ... RNW_DEV_SERVER_HOST=https://watch.example.com
     // Explicit arguments still win over the plist:
     //   ReactNativeWatchOSHost.defaultBundleURL(entry: "example/index.watchos", host: "192.168.1.42")
     private let bundleURL = ReactNativeWatchOSHost.defaultBundleURL(entry: "example/index.watchos")

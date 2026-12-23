@@ -1,6 +1,6 @@
 // Older watch entries also import this module explicitly before the renderer.
 import '../polyfills';
-import type { DevServer } from './refresh';
+import type { DevServer } from './devServer';
 
 declare const __DEV__: boolean;
 declare const require: (id: string) => unknown;

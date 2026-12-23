@@ -1,6 +1,9 @@
 #import "RNWWatchConnectivity.h"
 
 #import <WatchConnectivity/WatchConnectivity.h>
+#if DEBUG && TARGET_OS_IOS
+#import "RNWMetroRelay.h"
+#endif
 
 @interface RNWWatchConnectivity () <WCSessionDelegate>
 @end
@@ -339,6 +342,9 @@ activationDidCompleteWithState:(WCSessionActivationState)activationState
 didReceiveMessage:(NSDictionary<NSString *, id> *)message
    replyHandler:(void (^)(NSDictionary<NSString *, id> *))replyHandler
 {
+#if DEBUG && TARGET_OS_IOS
+    if ([RNWMetroRelay handleMessage:message reply:replyHandler]) return;
+#endif
     NSString *replyId = [[NSUUID UUID] UUIDString];
     dispatch_sync(_stateQueue, ^{
         self->_pendingReplies[replyId] = [replyHandler copy];

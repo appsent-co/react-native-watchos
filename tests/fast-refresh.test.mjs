@@ -74,6 +74,23 @@ test('watch HTTP polls deliver ordered, replayable updates and expire idle Metro
   assert.equal((await poll(heartbeat.body.cursor)).status, 410);
 });
 
+test('relay polls return heartbeats within the phone reply window', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const handler = createRefreshHandler(() => ({
+    async onClientConnect() {},
+    async onClientMessage(client, raw, send) {
+      send(JSON.stringify({ type: 'bundle-registered' }));
+    },
+    onClientDisconnect() {},
+  }));
+  const first = await request(handler, 'relay=1&entry=index.watchos');
+  t.mock.timers.tick(4000);
+  assert.equal(first.body.cursor, 0);
+  const next = await request(handler, `relay=1&id=${first.body.id}&after=0`);
+  t.mock.timers.tick(4000);
+  assert.deepEqual(next.body, first.body);
+});
+
 // Run the actual watch bootstrap with a fake HTTP transport and no DOM.
 function runModule(name, globals, require) {
   const source = readFileSync(
@@ -101,6 +118,112 @@ test('release and static entries only load polyfills', () => {
     runModule('index', globals, (name) => imports.push(name));
     assert.deepEqual(imports, ['../polyfills']);
   }
+});
+
+test('Fast Refresh and assets share the Metro origin without default ports', () => {
+  const { devServerOrigin } = runModule('devServer');
+  for (const [scheme, host, port, origin] of [
+    ['https', 'tunnel.example', 443, 'https://tunnel.example'],
+    ['http', 'local', 80, 'http://local'],
+    ['http', '127.0.0.1', 8081, 'http://127.0.0.1:8081'],
+    ['https', '::1', 8443, 'https://[::1]:8443'],
+  ]) {
+    const dev = { scheme, host, port, entry: 'index.watchos' };
+    const globals = { __DEV__: true, __RNW_DEV_SERVER: dev };
+    const { resolveAssetSource } = runModule(
+      '../resolveAssetSource',
+      globals,
+      (id) =>
+        id === './devSupport/devServer'
+          ? { devServerOrigin }
+          : {
+              getAssetByID: () => ({
+                httpServerLocation: '/assets',
+                name: 'logo',
+                type: 'png',
+                hash: 'abc',
+                scales: [1],
+              }),
+            }
+    );
+    assert.equal(devServerOrigin(dev), origin);
+    assert.equal(
+      resolveAssetSource(1).uri,
+      origin + '/assets/logo.png?platform=watchos&hash=abc'
+    );
+  }
+});
+
+test('embedded and relayed Debug bundles use assets from the watch app', () => {
+  for (const dev of [undefined, { relay: true }]) {
+    const assets = runModule(
+      '../resolveAssetSource',
+      { __DEV__: true, __RNW_DEV_SERVER: dev },
+      (id) =>
+        id === './devSupport/devServer'
+          ? runModule('devServer')
+          : {
+              getAssetByID: () => ({
+                httpServerLocation: '/assets/icons',
+                name: 'watch',
+                type: 'png',
+                scales: [2],
+              }),
+            }
+    );
+    assert.equal(assets.resolveAssetSource(1).uri, 'assets/icons/watch@2x.png');
+  }
+});
+
+test('the paired relay applies changes without a direct HTTP request', () => {
+  const events = [];
+  let deliver;
+  const runtime = runModule(
+    'refresh',
+    {
+      console: { error: (text) => events.push(text), warn() {} },
+      __RNW_RELOAD: () => events.push('reload'),
+      globalEvalWithSourceUrl(code) {
+        if (code === 'broken') throw Error('invalid module');
+        events.push(code);
+      },
+      fetch: () => events.push('unexpected direct poll'),
+    },
+    (name) => {
+      if (name === './devServer') return runModule('devServer');
+      if (name === 'react-refresh/runtime')
+        return { injectIntoGlobalHook() {} };
+      assert.equal(name, '../eventRegistry');
+      return {
+        installEventBridge() {},
+        registerEventListener(event, listener) {
+          assert.equal(event, '__RNW_METRO_UPDATE');
+          deliver = listener;
+        },
+      };
+    }
+  );
+  runtime.install({ relay: true, entry: 'index.watchos' });
+  const update = (code) => ({
+    type: 'update',
+    body: {
+      added: [{ module: [1, 'added'] }],
+      modified: [{ module: [2, code] }],
+    },
+  });
+  deliver({
+    messages: [{ type: 'error', body: { message: 'syntax' } }, update('edit')],
+  });
+  deliver({ messages: [update('broken')] });
+  deliver({ messages: [update('stale')] });
+  assert.deepEqual(events, [
+    'Fast Refresh: syntax',
+    'added',
+    'edit',
+    'added',
+    'Fast Refresh failed for module 2: Error: invalid module',
+    'reload',
+  ]);
 });
 
 test('Fast Refresh installs before React, applies added then changed modules, and reloads on an expired cursor', async () => {
@@ -138,9 +261,11 @@ test('Fast Refresh installs before React, applies added then changed modules, an
       };
     },
   };
-  const refresh = runModule('refresh', globals, () => ({
-    injectIntoGlobalHook: () => events.push('hook'),
-  }));
+  const refresh = runModule('refresh', globals, (name) =>
+    name === './devServer'
+      ? runModule('devServer')
+      : { injectIntoGlobalHook: () => events.push('hook') }
+  );
   runModule('index', globals, (name) => (name === './refresh' ? refresh : {}));
   await setImmediate();
   assert.deepEqual(events, [

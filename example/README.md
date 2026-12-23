@@ -113,7 +113,11 @@ to fetch a fresh bundle and reset React state.
 with no `host:`/`port:`. In DEBUG the host reads the `RNWDevServerHost` /
 `RNWDevServerPort` keys from the watch target's `Info.plist`, where they
 expand from the `RNW_DEV_SERVER_HOST` / `RNW_DEV_SERVER_PORT` build
-settings (unset ⇒ `127.0.0.1:8081`). Nothing in this example hand-maintains
+settings. With no overrides the simulator uses `127.0.0.1:8081` and a
+physical watch tries the build Mac's local addresses, then the paired
+iPhone's Debug app over WatchConnectivity. If Metro is
+unreachable, the watch runs the embedded Debug bundle and retries the
+server on **Reload**. Nothing in this example hand-maintains
 those keys: the package's config plugin
 ([`plugin/src/withWatchInfoPlist.js`](../plugin/src/withWatchInfoPlist.js))
 adds them — plus the `NSAllowsLocalNetworking` ATS exception — to
@@ -131,12 +135,15 @@ xcodebuild ... RNW_DEV_SERVER_PORT=8082
 # physical watch: reach the Mac over the LAN (plain http — allowed by the
 # NSAllowsLocalNetworking ATS exception in targets/watch/Info.plist)
 xcodebuild ... RNW_DEV_SERVER_HOST=192.168.1.42
+
+# Optional HTTPS tunnel if neither device can reach Metro over the LAN
+xcodebuild ... RNW_DEV_SERVER_HOST=https://watch.example.com
 ```
 
-`console.*` output from the watch is POSTed back to the same (host, port)
-the bundle was fetched from, so it shows up in that Metro's terminal as
-`watchOS LOG ...`. Explicit `host:`/`port:` arguments to `defaultBundleURL`
-still take precedence over the plist.
+A full URL supplies its own port (443 for HTTPS and 80 for HTTP by
+default). Console output and load errors go to that same Metro origin.
+Explicit `host:`/`port:` arguments to `defaultBundleURL` still take
+precedence over the plist.
 
 ## Troubleshooting
 
@@ -145,7 +152,8 @@ still take precedence over the plist.
   build with `RNW_DEV_SERVER_PORT=<port>`, see
   [Dev-server endpoint](#dev-server-endpoint-host--port)), or you're on a
   real device and `127.0.0.1` isn't reachable — build with
-  `RNW_DEV_SERVER_HOST=<Mac LAN IP>` or pass `host:` to `defaultBundleURL`.
+  `RNW_DEV_SERVER_HOST=<Mac LAN IP>` or use an
+  [HTTPS tunnel](../docs/docs/expo-plugin.md#physical-watches-and-https-tunnels).
 - **`err: The resource could not be loaded because the App Transport
 Security policy requires the use of a secure connection.`** — the DEBUG
   bundle URL is plain `http://` to a non-loopback host (a physical watch
@@ -380,10 +388,9 @@ xcodebuild ... -destination 'generic/platform=watchOS' -xcconfig /tmp/arm64_32.x
    the command line with the signed recipe above plus
    `-destination 'platform=watchOS,id=<watch UDID>' -allowProvisioningUpdates`
    and install with `xcrun devicectl device install app`.
-2. Debug over Metro: `npx expo start --port 8082` and build with
-   `RNW_DEV_SERVER_HOST=<Mac LAN IP> RNW_DEV_SERVER_PORT=8082`. The
-   `NSAllowsLocalNetworking` exception in `targets/watch/Info.plist` is what
-   lets the plain-http bundle fetch through ATS on a device.
+2. Start Metro with `npx expo start` and build the watch target in Debug.
+   The watch selects the Mac automatically. If it launches offline,
+   tap **Reload** to retry Metro or rebuild to pick up changes.
    Alternatively use a Release build, which embeds `main.jsbundle` and needs
    no dev server (the canary line then only shows on screen in the Firefly
    gallery entry, not in Metro).

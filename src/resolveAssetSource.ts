@@ -6,16 +6,18 @@
 // uses the returned id as the module's value. We reverse the lookup at
 // render time, then build a URI:
 //
-//   - dev  : `http://<metro-host>:<port>/<httpServerLocation>/<name>.<type>`
+//   - Direct Metro loads use `<metro-origin>/<httpServerLocation>/<name>.<type>`
 //            using `globalThis.__RNW_DEV_SERVER` (injected by the Swift
 //            host before the bundle evaluates — see
 //            `apple/Sources/ReactNativeWatchOS/ReactNativeWatchOS.swift`,
 //            `devServerInjection(for:)`).
-//   - prod : a bundle-relative path the native side resolves against
+//   - Relayed, embedded Debug and Release builds resolve a path against
 //            `Bundle.main.bundleURL`. The watchOS Run Script in
 //            `plugin/src/withWatchBundleScript.js` passes `--assets-dest`
 //            to `expo export:embed`, which copies the file under the
 //            `.app` mirroring its `httpServerLocation` layout.
+
+import { devServerOrigin, type DevServer } from './devSupport/devServer';
 
 declare const __DEV__: boolean;
 declare const require: (id: string) => unknown;
@@ -32,12 +34,6 @@ interface PackagedAsset {
 
 interface AssetRegistryModule {
   getAssetByID(id: number): PackagedAsset | undefined;
-}
-
-interface DevServer {
-  scheme: string;
-  host: string;
-  port: number;
 }
 
 export interface ResolvedAssetSource {
@@ -74,13 +70,13 @@ export function resolveAssetSource(id: number): ResolvedAssetSource | null {
       : `${asset.name}@${scale}x.${asset.type}`;
   const path = asset.httpServerLocation.replace(/^\/+/, '');
 
-  if (typeof __DEV__ !== 'undefined' && __DEV__) {
-    const dev = (globalThis as { __RNW_DEV_SERVER?: DevServer })
-      .__RNW_DEV_SERVER;
-    if (!dev) return null;
+  const dev = (globalThis as { __RNW_DEV_SERVER?: DevServer }).__RNW_DEV_SERVER;
+  // On the phone relay only JS and logs travel through WatchConnectivity.
+  // Use the assets embedded by the physical Debug build.
+  if (typeof __DEV__ !== 'undefined' && __DEV__ && dev && !dev.relay) {
     return {
       uri:
-        `${dev.scheme}://${dev.host}:${dev.port}/${path}/${asset.name}.${asset.type}` +
+        `${devServerOrigin(dev)}/${path}/${asset.name}.${asset.type}` +
         `?platform=watchos&hash=${asset.hash}`,
       width: asset.width,
       height: asset.height,

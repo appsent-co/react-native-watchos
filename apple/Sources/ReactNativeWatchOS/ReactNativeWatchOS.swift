@@ -37,11 +37,13 @@ public final class ReactNativeWatchOSHost: ObservableObject {
     private let hostRef = HostRef()
     private var notificationObservers: [NSObjectProtocol] = []
     private var hasLoadedOnce = false
-    // Dev server (host, port) of the last HTTP bundle URL passed to
-    // `loadBundle(from:)`. Console logs are POSTed to this server's
-    // `/__watchos_log` so they land in the Metro that served the bundle,
-    // even when it isn't on the default 127.0.0.1:8081. nil for file://.
-    private var devServer: (host: String, port: Int)?
+    // Set before the download so even a failed request reports to the right Metro.
+    private var devServer: MetroServer?
+    private(set) var currentBundleURL: URL?
+#if DEBUG
+    private var relay: MetroRelay?
+    private var refreshTask: Task<Void, Never>?
+#endif
 
     public init() {
         let host = RNWHermesHost()
@@ -57,6 +59,9 @@ public final class ReactNativeWatchOSHost: ObservableObject {
     }
 
     deinit {
+#if DEBUG
+        refreshTask?.cancel()
+#endif
         for observer in notificationObservers {
             NotificationCenter.default.removeObserver(observer)
         }
@@ -91,20 +96,11 @@ public final class ReactNativeWatchOSHost: ObservableObject {
         notificationObservers.append(observer)
 
         host.onConsoleLog = { [weak self] level, message in
-        // TODO: Prod build error reporting
-        // Only error-level logs drive the toast (see `lastErrorAt`);
-        // a plain console.log must not raise it.
-        if level == .error {
-            self?.lastErrorAt = Date()
-        }
-        #if DEBUG
-            let server = self?.devServer
-            Self.reportToMetro(
-                level: Self.levelName(level),
-                message: message,
-                serverHost: server?.host ?? "127.0.0.1",
-                port: server?.port ?? 8081
-            )
+            if level == .error {
+                self?.lastErrorAt = Date()
+            }
+#if DEBUG
+            self?.reportToMetro(level: Self.levelName(level), message: message)
 #endif
         }
         host.onCommit = { [weak self] snapshot in
@@ -140,23 +136,15 @@ public final class ReactNativeWatchOSHost: ObservableObject {
         }
     }
 
+    /// `host` accepts a bare hostname or an HTTP(S) origin, including a tunnel URL.
     public static func metroBundleURL(
         host: String = "127.0.0.1",
-        port: Int = 8081,
+        port: Int? = nil,
         entry: String = "index",
         dev: Bool = true
     ) -> URL {
-        var components = URLComponents()
-        components.scheme = "http"
-        components.host = host
-        components.port = port
-        components.path = "/\(entry).bundle"
-        components.queryItems = [
-            URLQueryItem(name: "platform", value: "watchos"),
-            URLQueryItem(name: "dev", value: dev ? "true" : "false"),
-            URLQueryItem(name: "minify", value: dev ? "false" : "true"),
-        ]
-        return components.url!
+        let server = MetroServer(host: host, port: port) ?? MetroServer(host: "127.0.0.1")!
+        return server.bundleURL(entry: entry, dev: dev)
     }
 
     public static func releaseBundleURL(name: String = "main") -> URL? {
@@ -171,12 +159,12 @@ public final class ReactNativeWatchOSHost: ObservableObject {
     /// `$(RNW_DEV_SERVER_PORT)`, so the endpoint becomes an xcodebuild
     /// argument (`xcodebuild ... RNW_DEV_SERVER_PORT=8082`) or an xcconfig
     /// line — no Swift edit needed when 8081 is taken by another Metro or
-    /// when a physical watch must reach the Mac's LAN IP. Empty / missing
-    /// values fall back to `127.0.0.1:8081`.
+    /// when a physical watch needs an HTTPS tunnel. Without a host override,
+    /// device builds use the build Mac and the simulator uses loopback.
     public static let devServerHostInfoKey = "RNWDevServerHost"
     public static let devServerPortInfoKey = "RNWDevServerPort"
 
-    /// Dev-server (host, port) declared in the app's Info.plist via
+    /// Dev-server (bare host or full origin, optional port) declared via
     /// `RNWDevServerHost` / `RNWDevServerPort`, or nil for each value that is
     /// absent or empty (an unset `$(RNW_DEV_SERVER_*)` build setting expands
     /// to the empty string).
@@ -208,8 +196,9 @@ public final class ReactNativeWatchOSHost: ObservableObject {
     ///   `entry: "my-app/index.watchos"`.
     /// - Parameters host, port: DEBUG dev-server endpoint. `nil` (the
     ///   default) reads `RNWDevServerHost` / `RNWDevServerPort` from
-    ///   Info.plist (see `infoPlistDevServer`) and falls back to
-    ///   `127.0.0.1:8081`. An explicit argument always wins.
+    ///   Info.plist (see `infoPlistDevServer`) and uses the build Mac's
+    ///   address on a device. A full URL supplies its own port unless an
+    ///   explicit Swift `port:` overrides it.
     public static func defaultBundleURL(
         entry: String = "index.watchos",
         host: String? = nil,
@@ -218,9 +207,11 @@ public final class ReactNativeWatchOSHost: ObservableObject {
     ) -> URL {
 #if DEBUG
         let plist = infoPlistDevServer()
+        let device = DeviceDebugBundle.installed
+        let address = host ?? plist.host ?? device?.primaryHost ?? "127.0.0.1"
         return metroBundleURL(
-            host: host ?? plist.host ?? "127.0.0.1",
-            port: port ?? plist.port ?? 8081,
+            host: address,
+            port: port ?? (address.contains("://") ? nil : plist.port ?? device?.port),
             entry: entry,
             dev: true
         )
@@ -245,38 +236,97 @@ public final class ReactNativeWatchOSHost: ObservableObject {
     /// build phase both work, because Hermes auto-detects bytecode via
     /// its magic header.
     public func loadBundle(from url: URL) async throws {
+#if DEBUG
+        refreshTask?.cancel()
+        refreshTask = nil
+        relay = nil
+#endif
         if hasLoadedOnce {
             recreateHost()
         }
         hasLoadedOnce = true
-        devServer = Self.devServer(for: url)
-        let data: Data
-        if url.isFileURL {
-            data = try Data(contentsOf: url, options: .mappedIfSafe)
-        } else {
-            (data, _) = try await URLSession.shared.data(from: url)
+#if DEBUG
+        if let device = DeviceDebugBundle.installed, Self.infoPlistDevServer().host == nil,
+           device.matches(url), let embedded = Self.releaseBundleURL(name: device.bundleName) {
+            if let live = await device.liveURL(for: url) {
+                try Task.checkCancellation()
+                do {
+                    return try await evaluateBundle(from: live)
+                } catch let error as URLError where error.code != .cancelled {
+                    // The route disappeared after /status. HTTP and JS errors
+                    // still propagate so a broken bundle is visible.
+                }
+            }
+            try Task.checkCancellation()
+            let entry = Self.metroEntry(for: url)
+            if let (phone, response) = await MetroRelay.load(entry: entry),
+               let live = response.url, let server = MetroServer(bundleURL: live) {
+                // Only transport failures fall through to the embedded copy.
+                // Show Metro build errors and JS exceptions on the watch.
+                NSLog("[watchOS] Connected to Metro via iPhone")
+                relay = phone
+                currentBundleURL = live
+                devServer = server
+                try await evaluateBundle(response.body, from: live, status: response.status)
+                try Task.checkCancellation()
+                refreshTask = Task { [weak self] in
+                    await phone.poll(entry: entry, update: { batch in
+                        self?.host.fireEvent(byName: "__RNW_METRO_UPDATE", payload: batch)
+                    }, reload: {
+                        self?.onReloadRequest?()
+                    })
+                }
+                return
+            }
+            try Task.checkCancellation()
+            return try await evaluateBundle(from: embedded)
         }
+#endif
+        try await evaluateBundle(from: url)
+    }
+
+    private func evaluateBundle(from url: URL) async throws {
+        currentBundleURL = url
+        devServer = MetroServer(bundleURL: url)
+        if url.isFileURL {
+            try await evaluateBundle(Data(contentsOf: url, options: .mappedIfSafe), from: url)
+        } else {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            try await evaluateBundle(data, from: url, status: (response as? HTTPURLResponse)?.statusCode)
+        }
+    }
+
+    private func evaluateBundle(_ data: Data, from url: URL, status: Int? = nil) async throws {
+        // Don't evaluate a Metro error object or a tunnel's HTML error page as JS.
+        if let status, !(200..<300).contains(status) {
+            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let message = json?["message"] as? String
+                ?? HTTPURLResponse.localizedString(forStatusCode: status)
+            throw NSError(
+                domain: "ReactNativeWatchOS", code: status,
+                userInfo: [NSLocalizedDescriptionKey: "HTTP \(status) — \(message)"]
+            )
+        }
+        try Task.checkCancellation()
         // resolveAssetSource needs Metro's address before the bundle runs.
-        if let injection = Self.devServerInjection(for: url) {
+        if let injection = devServerInjection(for: url) {
             try await evaluate(data: Data(injection.utf8), url: "<rnw-dev-server>")
+            try Task.checkCancellation()
         }
         try await evaluate(data: data, url: url.absoluteString)
     }
 
-    /// (host, port) of an HTTP(S) bundle URL; nil for file:// URLs.
-    static func devServer(for url: URL) -> (host: String, port: Int)? {
-        guard let scheme = url.scheme,
-              scheme == "http" || scheme == "https",
-              let host = url.host else { return nil }
-        return (host, url.port ?? (scheme == "https" ? 443 : 8081))
+    private static func metroEntry(for url: URL) -> String {
+        var entry = url.path
+        if entry.hasPrefix("/") { entry.removeFirst() }
+        if entry.hasSuffix(".bundle") { entry.removeLast(".bundle".count) }
+        return entry
     }
 
     /// Only expose Metro's address for HTTP(S) development bundles.
-    private static func devServerInjection(for url: URL) -> String? {
-        guard let scheme = url.scheme,
-              scheme == "http" || scheme == "https",
-              let host = url.host else { return nil }
-        guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+    private func devServerInjection(for url: URL) -> String? {
+        guard let devServer,
+              let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             return nil
         }
         let isDev = comps.queryItems?.contains(where: {
@@ -284,19 +334,15 @@ public final class ReactNativeWatchOSHost: ObservableObject {
         }) ?? false
         guard isDev else { return nil }
 
-        let port = url.port ?? (scheme == "https" ? 443 : 8081)
-        // /path/to/index.bundle → "path/to/index"
-        var entry = url.path
-        if entry.hasPrefix("/") { entry.removeFirst() }
-        if entry.hasSuffix(".bundle") {
-            entry.removeLast(".bundle".count)
-        }
-        let payload: [String: Any] = [
-            "host": host,
-            "port": port,
-            "entry": entry,
-            "scheme": scheme,
+        var payload: [String: Any] = [
+            "host": devServer.host,
+            "port": devServer.port,
+            "entry": Self.metroEntry(for: url),
+            "scheme": devServer.scheme,
         ]
+#if DEBUG
+        if relay != nil { payload["relay"] = true }
+#endif
         guard let json = try? JSONSerialization.data(withJSONObject: payload),
               let jsonStr = String(data: json, encoding: .utf8) else {
             return nil
@@ -304,19 +350,46 @@ public final class ReactNativeWatchOSHost: ObservableObject {
         return "globalThis.__RNW_DEV_SERVER = \(jsonStr);"
     }
 
-    /// POST to Metro's `/__watchos_log` (installed by `withWatchosMetro`).
-    /// Fire-and-forget — dev-time only, failures are dropped silently.
+    /// Keep Debug output visible in Xcode when running the embedded bundle.
+    func reportToMetro(level: String, message: String, stack: String? = nil) {
+        guard let devServer else {
+#if DEBUG
+            NSLog("[watchOS %@] %@%@", level, message, stack.map { "\n" + $0 } ?? "")
+#endif
+            return
+        }
+#if DEBUG
+        if let relay {
+            if let body = Self.logBody(level: level, message: message, stack: stack) {
+                relay.postLog(body)
+            }
+            return
+        }
+#endif
+        Self.postLog(to: devServer.logURL, level: level, message: message, stack: stack)
+    }
+
+    /// POST to Metro's `/__watchos_log`. Like `metroBundleURL`, accepts a
+    /// bare host or an HTTP(S) origin as `serverHost`.
     public static func reportToMetro(
         level: String,
         message: String,
         stack: String? = nil,
         serverHost: String = "127.0.0.1",
-        port: Int = 8081
+        port: Int? = nil
     ) {
-        guard let url = URL(string: "http://\(serverHost):\(port)/__watchos_log") else { return }
+        guard let server = MetroServer(host: serverHost, port: port) else { return }
+        postLog(to: server.logURL, level: level, message: message, stack: stack)
+    }
+
+    private static func logBody(level: String, message: String, stack: String?) -> Data? {
         var payload: [String: String] = ["level": level, "message": message]
         if let stack, !stack.isEmpty { payload["stack"] = stack }
-        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return }
+        return try? JSONSerialization.data(withJSONObject: payload)
+    }
+
+    private static func postLog(to url: URL, level: String, message: String, stack: String?) {
+        guard let body = logBody(level: level, message: message, stack: stack) else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.httpBody = body

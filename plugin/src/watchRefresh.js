@@ -4,6 +4,8 @@ const { randomUUID } = require('node:crypto');
 const { createRequire } = require('node:module');
 
 const POLL_MS = 25000;
+// Keep the phone's HTTP wait shorter than an interactive WCSession reply.
+const RELAY_POLL_MS = 4000;
 const IDLE_MS = 60000;
 const HISTORY_LIMIT = 16;
 
@@ -62,7 +64,7 @@ function createRefreshHandler(makeServer) {
       throw error;
     }
 
-    function poll(res, after = 0) {
+    function poll(res, after, pollMs) {
       // A lost response can be replayed from the last acknowledged cursor.
       // A stale graph needs a fresh bundle, never a partial update.
       if (
@@ -90,7 +92,7 @@ function createRefreshHandler(makeServer) {
         if (res.destroyed) return;
         res.end(JSON.stringify({ id, cursor, messages: history }));
       }
-      const timeout = setTimeout(finish, POLL_MS);
+      const timeout = setTimeout(finish, pollMs);
       wake = finish;
       res.once('close', finish);
       if (history.length || res.destroyed) finish();
@@ -104,10 +106,11 @@ function createRefreshHandler(makeServer) {
     res.setHeader('Content-Type', 'application/json');
     try {
       const params = new URL(req.url, 'http://localhost').searchParams;
+      const pollMs = params.get('relay') === '1' ? RELAY_POLL_MS : POLL_MS;
       const id = params.get('id');
       if (id) {
         const poll = clients.get(id);
-        if (poll) poll(res, Number(params.get('after')));
+        if (poll) poll(res, Number(params.get('after')), pollMs);
         else res.writeHead(410).end();
         return;
       }
@@ -131,7 +134,7 @@ function createRefreshHandler(makeServer) {
       url.searchParams.set('bundleEntry', entry + '.bundle');
       url.searchParams.set('platform', 'watchos');
       const poll = await subscribe(url.href);
-      poll(res);
+      poll(res, 0, pollMs);
     } catch (error) {
       console.warn('[watchOS] Fast Refresh unavailable:', error.message);
       res.writeHead(503).end();

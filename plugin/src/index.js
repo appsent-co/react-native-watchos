@@ -16,9 +16,8 @@ const withWatchInfoPlist = require('./withWatchInfoPlist');
  *      runtime (`ReactNativeWatchOS` + `ReactNativeWatchOSCxx`, embedding
  *      Hermes) and every `:watchos`-declared third-party RN module link into
  *      the watch target via CocoaPods.
- *   3. `withWatchBundleScript` — adds a Release-only Run Script Build Phase
- *      that invokes `expo export:embed --platform watchos` and writes
- *      `main.jsbundle` into the watch app's resources.
+ *   3. `withWatchBundleScript` — embeds the Release bundle and a fallback
+ *      Debug bundle with the build Mac's addresses on physical watches.
  *   4. `withWatchInfoPlist` — adds the keys the runtime's DEBUG path reads
  *      to `targets/<name>/Info.plist` when they are missing:
  *      `RNWDevServerHost` / `RNWDevServerPort` (= `$(RNW_DEV_SERVER_HOST)` /

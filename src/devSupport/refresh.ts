@@ -1,9 +1,4 @@
-export interface DevServer {
-  host: string;
-  port: number;
-  entry: string;
-  scheme: 'http' | 'https';
-}
+import { devServerOrigin, type DevServer } from './devServer';
 
 interface ModuleUpdate {
   module: [number | string, string];
@@ -64,11 +59,18 @@ export function install(dev: DevServer): void {
     performFullRefresh,
   };
 
-  const host =
-    dev.host.includes(':') && !dev.host.startsWith('[')
-      ? `[${dev.host}]`
-      : dev.host;
-  const base = `${dev.scheme}://${host}:${dev.port}/__watchos_refresh?`;
+  if (dev.relay) {
+    // Swift owns the paired session and reassembles chunked Metro replies.
+    const events =
+      require('../eventRegistry') as typeof import('../eventRegistry');
+    events.installEventBridge();
+    events.registerEventListener('__RNW_METRO_UPDATE', (payload) => {
+      if (!stopped) applyBatch(payload as Batch);
+    });
+    return;
+  }
+
+  const base = `${devServerOrigin(dev)}/__watchos_refresh?`;
   let query = 'entry=' + encodeURIComponent(dev.entry);
   let backoff = 500;
 
@@ -96,6 +98,11 @@ export function install(dev: DevServer): void {
     }
     backoff = 500;
     query = `id=${encodeURIComponent(batch.id)}&after=${batch.cursor}`;
+    applyBatch(batch);
+    void poll();
+  }
+
+  function applyBatch(batch: Batch) {
     for (const message of batch.messages) {
       if (message.type === 'error') {
         g.console.error(
@@ -123,7 +130,6 @@ export function install(dev: DevServer): void {
         }
       }
     }
-    void poll();
   }
 
   void poll();

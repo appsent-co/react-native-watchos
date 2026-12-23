@@ -60,7 +60,7 @@ async function main() {
   writeContentView(created);
   writeInfoPlistKeys(created);
   writeEntryFile(cwd);
-  patchAppJson(cwd, targetName);
+  patchAppJson(cwd, created);
 
   console.log('');
   console.log('✓ @appsent-co/react-native-watchos wired up.');
@@ -186,10 +186,45 @@ function stripOurPluginFromAppJson(cwd) {
 }
 
 /**
+ * Fill missing watch defaults without changing custom values or JS configs.
  * @param {string} cwd
- * @param {string} targetName
+ * @param {string} targetDir
+ * @param {{ name?: string, icon?: string }} expo
  */
-function patchAppJson(cwd, targetName) {
+function patchTargetConfig(cwd, targetDir, expo) {
+  const file = path.join(targetDir, 'expo-target.config.json');
+  if (!fs.existsSync(file)) return;
+  const target = JSON.parse(fs.readFileSync(file, 'utf8'));
+  let changed = false;
+  if (
+    target.displayName == null &&
+    typeof expo.name === 'string' &&
+    expo.name
+  ) {
+    target.displayName = expo.name;
+    changed = true;
+  }
+  if (target.icon == null && typeof expo.icon === 'string' && expo.icon) {
+    target.icon = /^https?:\/\//i.test(expo.icon)
+      ? expo.icon
+      : path
+          .relative(targetDir, path.resolve(cwd, expo.icon))
+          .split(path.sep)
+          .join('/');
+    changed = true;
+  }
+  if (changed) {
+    fs.writeFileSync(file, JSON.stringify(target, null, 2) + '\n');
+    console.log(`› Patched ${path.relative(cwd, file)}`);
+  }
+}
+
+/**
+ * @param {string} cwd
+ * @param {string} targetDir
+ */
+function patchAppJson(cwd, targetDir) {
+  const targetName = path.basename(targetDir);
   const p = path.join(cwd, 'app.json');
   if (!fs.existsSync(p)) {
     console.warn('');
@@ -202,9 +237,10 @@ function patchAppJson(cwd, targetName) {
   }
 
   const raw = fs.readFileSync(p, 'utf8');
-  /** @type {{ expo?: { plugins?: Array<unknown> } }} */
+  /** @type {{ expo?: { name?: string, icon?: string, plugins?: Array<unknown> } }} */
   const json = JSON.parse(raw);
   const expo = (json.expo = json.expo || {});
+  patchTargetConfig(cwd, targetDir, expo);
   const plugins = (expo.plugins = expo.plugins || []);
 
   // `npx expo install` auto-adds the plugin as a bare string in the wrong

@@ -59,6 +59,10 @@ This runs Evan Bacon's `create-target watch` under the hood, then:
   (`RNWDevServerHost` / `RNWDevServerPort`, the `NSAllowsLocalNetworking`
   ATS exception, `NSMotionUsageDescription`) — see
   [Dev-server endpoint](../expo-plugin#dev-server-endpoint),
+- fills missing `displayName` and `icon` fields in
+  `targets/<name>/expo-target.config.json` from `expo.name` and
+  `expo.icon` in `app.json`. Local icon paths are relative to the target
+  directory. For example, `./assets/icon.png` becomes `../../assets/icon.png`,
 - scaffolds
   [`index.watchos.tsx`](https://github.com/appsent-co/react-native-watchos/blob/main/plugin/templates/index.watchos.tsx)
   at the project root — the JS entry the watch will load,
@@ -113,8 +117,14 @@ npx expo run:ios
 
 `prebuild` regenerates `ios/` with the watch target attached. The
 config plugin runs during this step — you'll see it install the
-Release bundle build phase and run codegen for the
-WatchConnectivity spec.
+watch bundle build phase and run codegen for the
+WatchConnectivity spec. On a physical watch, Debug builds include
+the JavaScript and assets so the app can start even when Metro is offline.
+
+When the target has an icon, `@bacons/apple-targets` generates the watch
+icon in `targets/<name>/Assets.xcassets/` during prebuild. Edit the source
+image or `expo-target.config.json` to change it. If the catalog contains
+only generated assets, you can add its path to `.gitignore`.
 
 When the iPhone simulator launches, open the **Watch** companion
 window (Hardware → Devices → paired Apple Watch in older Xcode, or
@@ -146,17 +156,12 @@ See [Fast Refresh](../dx/fast-refresh) for how to keep component state.
 
 ## Troubleshooting
 
-**The watch app shows a blank screen.** Check the Metro terminal —
-if there's no `watchos` bundle request, the embedder couldn't reach
-your dev server. The DEBUG build hits `http://127.0.0.1:8081` by
-default, which only works from the simulator. If Metro is on another
-port, or you are on a physical watch, pass the endpoint as build
-settings — `xcodebuild ... RNW_DEV_SERVER_PORT=8082` or
-`RNW_DEV_SERVER_HOST=<your Mac's LAN IP>` — see
-[Dev-server endpoint](../expo-plugin#dev-server-endpoint). The
-`NSAllowsLocalNetworking` App Transport Security exception that lets
-the plain-`http://` LAN fetch through is written into
-`targets/<name>/Info.plist` by `init` / the config plugin.
+**The watch shows Metro offline.** The embedded Debug bundle is running.
+Start Metro, open the iPhone Debug app and tap **Reload** on the watch.
+The simulator uses `http://127.0.0.1:8081`. Physical watches try the Mac's
+local addresses, then the paired iPhone over WatchConnectivity. If both
+routes are unavailable, rebuild to pick up edits or use an HTTPS tunnel. See
+[Dev-server endpoint](../expo-plugin#dev-server-endpoint).
 
 **`Cannot find module 'react-native'` on the watch.** You forgot
 `withWatchosMetro` in `metro.config.js` — the shim alias isn't
