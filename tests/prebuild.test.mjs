@@ -158,6 +158,13 @@ test('prebuild generates specs with RN 0.88 script exports and excludes pods.rb'
       },
     }
   );
+  // CocoaPods refuses an app and a watch app that don't both use frameworks.
+  const pods = readFileSync(join(root, 'targets/watch/pods.rb'), 'utf8');
+  assert.match(pods, /podfile_properties\['ios\.useFrameworks'\]/);
+  assert.match(
+    pods,
+    /^use_frameworks! :linkage => linkage\.to_sym if linkage$/m
+  );
   const pbxproj = join(root, 'ios/watchosexample.xcodeproj/project.pbxproj');
   const project = readFileSync(pbxproj, 'utf8');
   assert.match(project, /WatchAppSpecs-generated\.mm in Sources/);
