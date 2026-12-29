@@ -308,6 +308,14 @@ xcodebuild -create-xcframework \
     -framework "$BUILD_DIR/output-sim/hermes.framework" \
     -output build/xcframework/hermes.xcframework
 
+for framework in build/xcframework/hermes.xcframework/*/hermes.framework; do
+    plist="$framework/Info.plist"
+    if [ "$(plutil -extract MinimumOSVersion raw -expect string "$plist")" != "$WATCHOS_DEPLOYMENT_TARGET" ]; then
+        echo "Error: expected MinimumOSVersion $WATCHOS_DEPLOYMENT_TARGET in $plist" >&2
+        exit 1
+    fi
+done
+
 echo "Creating ReactNativeWatchOSCxx.xcframework..."
 rm -rf build/xcframework/ReactNativeWatchOSCxx.xcframework
 xcodebuild -create-xcframework \
