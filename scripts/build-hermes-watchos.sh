@@ -14,7 +14,7 @@ mkdir -p "$3"
 OUTPUT_DIR="$(cd "$3" && pwd)"
 PLATFORM_NAME="${4:-watchos}"  # watchos or watchsimulator
 ARCHS="${5:-arm64_32;arm64}"  # Default architectures
-DEPLOYMENT_TARGET="${6:-7.0}"
+DEPLOYMENT_TARGET="${6:-9.0}"
 
 # Determine build type based on configuration
 cmake_build_type="MinSizeRel"  # Use MinSizeRel for watchOS (size constrained)
@@ -143,11 +143,14 @@ if [ -z "$HERMES_FRAMEWORK_PATH" ]; then
   exit 1
 fi
 cp -pR "$HERMES_FRAMEWORK_PATH" "$OUTPUT_DIR/"
+FRAMEWORK_OUT="$OUTPUT_DIR/hermes.framework"
+
+# CMake sets the deployment target on the binary but omits it from the bundle.
+plutil -replace MinimumOSVersion -string "$DEPLOYMENT_TARGET" "$FRAMEWORK_OUT/Info.plist"
 
 # Hermes's own CMakeLists doesn't add the public API headers as PUBLIC_HEADER
 # on the framework target, so the produced bundle has no Headers/ directory.
 # Copy them in by hand so `#import <hermesvm/hermes.h>` works for consumers.
-FRAMEWORK_OUT="$OUTPUT_DIR/hermes.framework"
 mkdir -p "$FRAMEWORK_OUT/Headers/Public"
 cp "$HERMES_SOURCE_DIR/API/hermes/"*.h "$FRAMEWORK_OUT/Headers/"
 if [ -d "$HERMES_SOURCE_DIR/public/hermes/Public" ]; then
