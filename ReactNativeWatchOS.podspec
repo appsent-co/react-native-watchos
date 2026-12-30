@@ -43,6 +43,11 @@ Pod::Spec.new do |s|
   # device slice plus a watchos-arm64 simulator slice.
   s.vendored_frameworks = 'build/xcframework/hermes.xcframework'
 
+  # Always static. The React Native this pod uses is only in the watch app, so
+  # it can't link as a dynamic framework of its own. Expo makes it static by
+  # itself, but not when it compiles React Native from source.
+  s.static_framework = true
+
   s.pod_target_xcconfig = {
     'CLANG_CXX_LANGUAGE_STANDARD' => 'c++20',
     # `import ReactNativeWatchOSCxx` in Swift: the dependency ships a static-lib

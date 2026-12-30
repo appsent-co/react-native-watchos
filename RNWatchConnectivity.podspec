@@ -74,4 +74,9 @@ Pod::Spec.new do |s|
   }
 
   s.compiler_flags = '-fobjc-arc-exceptions'
+
+  # Always static. The React Native this pod uses is only in the watch app, so
+  # it can't link as a dynamic framework of its own. Expo makes it static by
+  # itself, but not when it compiles React Native from source.
+  s.static_framework = true
 end
