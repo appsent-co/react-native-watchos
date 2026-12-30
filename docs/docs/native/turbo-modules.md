@@ -139,7 +139,14 @@ s.source_files = [
   'apple/Sources/WatchConnectivity/RNWWatchConnectivity.h',
 ]
 s.frameworks = 'WatchConnectivity'
+s.static_framework = true
 ```
+
+Set `s.static_framework = true` if your watch module uses React Native.
+The watch app supplies the React Native and generated codegen symbols
+when it links. A dynamic framework has to resolve them on its own, so
+it fails to link when the app uses dynamic frameworks and builds React
+Native from source. Keep the app's `use_frameworks!` setting unchanged.
 
 The `:watchos` platform enables discovery by `use_watchos_modules!`.
 The `:ios` entry also makes the module available to the phone app.
